@@ -21,10 +21,21 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.anonymous.LoanBook"
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "@react-native-community/datetimepicker"
+    ],
+    "extra": {
+      "supabaseUrl": "https://pihtvngjidzquimafsgg.supabase.co",
+      "supabaseAnonKey": "sb_publishable_1v90j1BH0Xg5Masjb6A_kg_cYNdecT1",
+      "eas": {
+        "projectId": "46892e33-9d2d-49e4-b22e-9d9fc9cf0ddc"
+      }
     }
   }
 }
