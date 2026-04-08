@@ -3,9 +3,9 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createStackNavigator } from '@react-navigation/stack';
 import { Text, View, ActivityIndicator, Platform, StatusBar } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLORS } from './constants/colors';
 import type { RootStackParamList, AppStackParamList, TabsParamList } from './types/navigation';
+import { supabase } from './lib/supabase';
 
 import LoginScreen from './screens/LoginScreen';
 import OnboardingScreen from './screens/OnboardingScreen';
@@ -102,18 +102,19 @@ export default function App() {
     if (Platform.OS === 'android') {
       StatusBar.setBackgroundColor(COLORS.bg);
     }
-    const checkUser = async () => {
-      try {
-        const [name, phone] = await Promise.all([
-          AsyncStorage.getItem('user_name'),
-          AsyncStorage.getItem('user_phone'),
-        ]);
-        setInitialRoute(name && phone ? 'App' : 'Onboarding');
-      } catch {
-        setInitialRoute('Onboarding');
-      }
+    let mounted = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      setInitialRoute(data.session ? 'App' : 'Onboarding');
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!mounted) return;
+      setInitialRoute(session ? 'App' : 'Onboarding');
+    });
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
     };
-    checkUser();
   }, []);
 
   if (!initialRoute) {
