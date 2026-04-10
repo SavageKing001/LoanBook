@@ -1,0 +1,17 @@
+export const COLORS = {
+  bg: '#000000',
+  card: '#111111',
+  cardBorder: '#222222',
+  gold: '#D4A843',
+  goldLight: '#F0C96B',
+  white: '#FFFFFF',
+  offWhite: '#F5F5F5',
+  muted: '#888888',
+  mutedLight: '#AAAAAA',
+  green: '#22C55E',
+  yellow: '#EAB308',
+  red: '#EF4444',
+  greenBg: '#052E16',
+  yellowBg: '#1C1400',
+  redBg: '#1C0000',
+};
