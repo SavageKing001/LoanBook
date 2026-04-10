@@ -171,6 +171,12 @@ export default function LoginScreen({ navigation }: any) {
               <Text style={styles.primaryBtnText}>{mode === 'login' ? 'Login →' : 'Create Account →'}</Text>
             )}
           </TouchableOpacity>
+
+          {mode === 'login' && (
+            <TouchableOpacity style={styles.forgotBtn} onPress={() => navigation.navigate('ResetPassword')}>
+              <Text style={styles.forgotBtnText}>Forgot password?</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         <Text style={styles.footer}>Your data is private and secure 🔒</Text>
@@ -203,5 +209,7 @@ const styles = StyleSheet.create({
   error: { color: COLORS.red, fontSize: 13, marginBottom: 14, backgroundColor: COLORS.redBg, padding: 10, borderRadius: 8 },
   primaryBtn: { backgroundColor: COLORS.gold, borderRadius: 14, paddingVertical: 16, alignItems: 'center', marginTop: 4 },
   primaryBtnText: { color: '#000', fontWeight: '800', fontSize: 16 },
+  forgotBtn: { alignItems: 'center', marginTop: 14 },
+  forgotBtnText: { color: COLORS.muted, fontSize: 13 },
   footer: { color: COLORS.muted, fontSize: 12, textAlign: 'center', marginTop: 24 },
 });

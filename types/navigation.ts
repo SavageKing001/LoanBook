@@ -4,6 +4,7 @@ import type { StackNavigationProp } from '@react-navigation/stack';
 export type RootStackParamList = {
   Onboarding: undefined;
   Login: undefined;
+  ResetPassword: undefined;
   App: undefined;
 };
 

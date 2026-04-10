@@ -17,6 +17,7 @@ import EditLoanScreen from './screens/EditLoanScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import ReportsScreen from './screens/ReportsScreen';
 import PaymentHistoryScreen from './screens/PaymentHistoryScreen';
+import ResetPasswordScreen from './screens/ResetPasswordScreen';
 
 const Tab = createBottomTabNavigator<TabsParamList>();
 const RootStack = createStackNavigator<RootStackParamList>();
@@ -121,7 +122,9 @@ export default function App() {
     return (
       <View style={{ flex: 1, backgroundColor: COLORS.bg, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ fontSize: 40 }}>📒</Text>
-        <ActivityIndicator color={COLORS.gold} style={{ marginTop: 20 }} />
+        <Text style={{ color: COLORS.white, marginTop: 10, fontSize: 16, fontWeight: '700' }}>LoanBook</Text>
+        <Text style={{ color: COLORS.muted, marginTop: 4, fontSize: 12 }}>Restoring your session...</Text>
+        <ActivityIndicator color={COLORS.gold} style={{ marginTop: 16 }} />
       </View>
     );
   }
@@ -132,6 +135,7 @@ export default function App() {
       <RootStack.Navigator screenOptions={{ headerShown: false }} initialRouteName={initialRoute}>
         <RootStack.Screen name="Onboarding" component={OnboardingScreen} />
         <RootStack.Screen name="Login" component={LoginScreen} />
+        <RootStack.Screen name="ResetPassword" component={ResetPasswordScreen} />
         <RootStack.Screen name="App" component={AppNavigator} />
       </RootStack.Navigator>
     </NavigationContainer>
