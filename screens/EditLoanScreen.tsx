@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, View, ScrollView, TouchableOpacity, SafeAreaView, TextInput, Alert, ActivityIndicator, Modal } from 'react-native';
 import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
+import { getCurrentUser } from '../hooks/useCurrentUser';
 import type { AppStackNav, AppStackRoute } from '../types/navigation';
 
 const DURATION_UNITS = ['Days', 'Months', 'Years'];
@@ -63,6 +64,11 @@ export default function EditLoanScreen({ navigation, route }: Props) {
     }
     setLoading(true);
     try {
+      const user = await getCurrentUser();
+      if (!user) {
+        Alert.alert('Session', 'Please log in again.');
+        return;
+      }
       const { error } = await supabase
         .from('loans')
         .update({
@@ -76,7 +82,8 @@ export default function EditLoanScreen({ navigation, route }: Props) {
           duration: duration || null,
           notes: notes || null,
         })
-        .eq('id', loan.id);
+        .eq('id', loan.id)
+        .eq('user_id', user.id);
 
       if (error) throw error;
       // Go back — LoanDetailScreen will reload fresh data via useFocusEffect

@@ -76,7 +76,14 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
 
   const handleDeletePayment = async (id: string) => {
     try {
-      await supabase.from('payments').delete().eq('id', id);
+      const user = await getCurrentUser();
+      if (!user) return;
+      const { error } = await supabase
+        .from('payments')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', user.id);
+      if (error) throw error;
       setPayments(prev => prev.filter(p => p.id !== id));
     } catch (e) {
       console.error(e);

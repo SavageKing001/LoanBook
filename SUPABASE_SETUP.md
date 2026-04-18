@@ -1,80 +1,28 @@
 ## Supabase setup for multi-user LoanBook (email + password)
 
-This app now uses **Supabase Auth** for login and expects your data tables to be owned by the authenticated user via a `user_id` column.
+The app uses **Supabase Auth** (email/password) and expects `loans` and `payments` rows scoped with `user_id`.
 
 ### 1) Enable email/password auth
 
 In Supabase Dashboard:
-- **Authentication → Providers → Email**: enable
-- (Recommended) Turn on **Confirm email** for production
 
-### 2) Update database schema (required)
+- **Authentication → Providers → Email**: enable  
+- (Recommended) Turn on **Confirm email** for production  
 
-In Supabase SQL editor, run something like:
+### 2) Database schema + RLS (required)
 
-```sql
--- Loans: add owner column
-alter table public.loans
-add column if not exists user_id uuid references auth.users(id);
+**New project (empty database):** open **SQL Editor**, paste the full contents of:
 
--- Payments: add owner column
-alter table public.payments
-add column if not exists user_id uuid references auth.users(id);
+`supabase/migrations/20260418000000_initial_loanbook.sql`
 
--- Optional but recommended: make ownership required
--- (Only do this after backfilling existing rows!)
--- alter table public.loans alter column user_id set not null;
--- alter table public.payments alter column user_id set not null;
-```
+Run it once. That file creates `public.loans` and `public.payments` (including `property_address` on loans), indexes, and row level security policies. Payment rows must belong to the signed-in user **and** reference one of that user’s loans.
 
-### 3) Enable RLS + policies (required for “widely used by many users”)
+**If you already created `loans` / `payments` manually:** do not run the whole migration (tables may already exist). Instead add missing columns (`user_id`, `property_address`, etc.) and enable RLS to match that migration, or reset the dev project and run the migration on a clean database.
 
-```sql
-alter table public.loans enable row level security;
-alter table public.payments enable row level security;
+**CLI (optional):** with [Supabase CLI](https://supabase.com/docs/guides/cli) linked to the project, you can apply the same SQL with `supabase db push` / migrations workflow.
 
--- Loans policies
-create policy "loans_select_own"
-on public.loans for select
-using (user_id = auth.uid());
+### 3) Environment variables
 
-create policy "loans_insert_own"
-on public.loans for insert
-with check (user_id = auth.uid());
+Local: copy `.env.example` → `.env` and set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`.
 
-create policy "loans_update_own"
-on public.loans for update
-using (user_id = auth.uid())
-with check (user_id = auth.uid());
-
-create policy "loans_delete_own"
-on public.loans for delete
-using (user_id = auth.uid());
-
--- Payments policies
-create policy "payments_select_own"
-on public.payments for select
-using (user_id = auth.uid());
-
-create policy "payments_insert_own"
-on public.payments for insert
-with check (user_id = auth.uid());
-
-create policy "payments_update_own"
-on public.payments for update
-using (user_id = auth.uid())
-with check (user_id = auth.uid());
-
-create policy "payments_delete_own"
-on public.payments for delete
-using (user_id = auth.uid());
-```
-
-### 4) Environment variables for Netlify (recommended)
-
-Set these on Netlify (Site settings → Environment variables):
-- `EXPO_PUBLIC_SUPABASE_URL`
-- `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-
-Then consider removing the key from `app.json` for production.
-
+Netlify (web): **Site settings → Environment variables** — same two variables. Do not expose the service role key in the app.

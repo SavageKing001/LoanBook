@@ -106,6 +106,7 @@ export default function AddLoanScreen({ navigation }: any) {
           rate_frequency: rentFrequency.toLowerCase(),
           repayment_type: 'Rental',
           duration: duration ? `${duration} ${durationUnit}` : null,
+          property_address: propertyAddress.trim() || null,
         };
       } else {
         insertData = {
