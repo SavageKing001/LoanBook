@@ -1,109 +1,98 @@
-# LoanBook
+# 📒 LoanBook
 
-LoanBook is an Expo React Native app for tracking personal loans, borrowers, monthly interest, and payment history.
+![Expo](https://img.shields.io/badge/Expo-000020?style=for-the-badge&logo=expo&logoColor=white)
+![React Native](https://img.shields.io/badge/React_Native-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
+![Supabase](https://img.shields.io/badge/Supabase-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)
 
-It supports:
-- Email/password authentication with Supabase Auth
-- User-scoped data access (multi-user ready with RLS)
-- Dashboard, borrowers, reports, and payment tracking
-- Web support (deployable on Netlify)
+> Track personal loans, business loans, and property rentals — built for informal lenders.
+
+---
+
+## About
+
+LoanBook is a mobile app designed for informal lenders, small business owners, and 
+individuals who give out personal loans and need a simple way to track them. 
+No spreadsheets, no confusion — just clean loan tracking with reminders.
+
+---
+
+## Features
+
+- 💵 3 loan types: Personal Loan, Property Rental, Business Loan
+- ✅ Monthly interest tracker with checkbox system
+- 📱 WhatsApp reminder integration
+- 🔢 Smart number formatting (₹2.0L, ₹1.5Cr)
+- 🔒 Freemium model — 5 free active loans, upgrade via Razorpay
+- 👥 Borrower management with grouped view
+- 📊 Reports with monthly bar chart
+- 🔐 Secure — each user sees only their own data
+
+---
+
+## Screens
+
+1. Onboarding
+2. Login
+3. Dashboard
+4. Add Loan
+5. Loan Detail
+6. Edit Loan
+7. Borrowers
+8. Reports
+9. Settings
+10. Payment History
+
+---
 
 ## Tech Stack
 
-- Expo SDK 55
-- React Native + React Navigation
-- Supabase (`@supabase/supabase-js`)
-- TypeScript (strict mode)
+| Layer | Technology |
+|-------|-----------|
+| Frontend | React Native + Expo |
+| Backend | Supabase (Auth + Database) |
+| Builds | EAS (Expo Application Services) |
+| Payments | Razorpay |
 
-## Prerequisites
+---
 
-- Node.js 18+
-- npm
-- Supabase project
-
-## 1) Clone and install
+## Getting Started
 
 ```bash
-git clone https://github.com/SavageKing001/LoanBook.git
-cd LoanBook
+# Install dependencies
 npm install
+
+# Start development server
+npx expo start
+
+# Build APK for testing
+eas build -p android --profile preview
+
+# Build AAB for Play Store
+eas build -p android --profile production
 ```
 
-## 2) Configure environment variables
+---
 
-Create `.env` from `.env.example`:
+## Environment Setup
 
-```bash
-cp .env.example .env
-```
+Configure these in your project before running:
 
-Set values:
+- **Supabase URL** — your project URL from supabase.co
+- **Supabase Anon Key** — from Supabase project settings
+- **Razorpay Key** — replace test key with live key from dashboard.razorpay.com before production
 
-```env
-EXPO_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
-EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
-```
+---
 
-## 3) Supabase setup (required)
+## Design
 
-Follow `SUPABASE_SETUP.md` completely:
-- enable email provider
-- add `user_id` columns on `loans` and `payments`
-- enable RLS and apply policies
+- ⚫ Black and gold theme
+- Custom bottom navigation with FAB
+- No `Alert` used anywhere — all confirmations via custom Modal
+- Custom date picker (no third-party library)
+- Safe area aware on both iOS and Android
 
-Without these DB changes, multi-user security is incomplete.
+---
 
-## 4) Run the app
+## License
 
-```bash
-npm run start
-```
-
-Then choose a target:
-- `w` for web
-- `a` for Android
-- `i` for iOS (macOS required)
-
-You can also run directly:
-
-```bash
-npm run web
-npm run android
-npm run ios
-```
-
-## Scripts
-
-- `npm run start` - start Expo dev server
-- `npm run web` - run web build in dev mode
-- `npm run android` - run on Android
-- `npm run ios` - run on iOS
-- `npm run typecheck` - TypeScript checks
-- `npm run lint` - Expo lint
-
-## Authentication flow
-
-- Sign up with email + password
-- Login with email + password
-- Password reset supported via reset email and update screen
-- Session restored automatically on app launch
-
-## Netlify deployment (web)
-
-Set these environment variables in Netlify:
-- `EXPO_PUBLIC_SUPABASE_URL`
-- `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-
-Build using Expo web export (recommended in CI):
-
-```bash
-npx expo export --platform web
-```
-
-Publish the generated web output directory in Netlify (for Expo SDK 55, typically `dist`).
-
-## Notes
-
-- Keep Supabase anon key in environment variables, not hardcoded in source.
-- Production safety depends on correct RLS policies in Supabase.
-
+MIT
