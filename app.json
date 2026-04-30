@@ -5,11 +5,11 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#000000"
     },
     "ios": {
       "supportsTablet": true
@@ -31,6 +31,8 @@
       "@react-native-community/datetimepicker"
     ],
     "extra": {
+      "supabaseUrl": "https://pihtvngjidzquimafsgg.supabase.co",
+      "supabaseAnonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBpaHR2bmdqaWR6cXVpbWFmc2dnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI3MzEzNTMsImV4cCI6MjA4ODMwNzM1M30.dyXfcAqogYK7B3imM98zr0etgKkWe7qfUbziA6kirDE",
       "eas": {
         "projectId": "46892e33-9d2d-49e4-b22e-9d9fc9cf0ddc"
       }

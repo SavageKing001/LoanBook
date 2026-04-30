@@ -3,7 +3,7 @@ import type { StackNavigationProp } from '@react-navigation/stack';
 
 export type RootStackParamList = {
   Onboarding: undefined;
-  Login: undefined;
+  Login: { initialMode?: 'login' | 'signup' };
   ResetPassword: undefined;
   App: undefined;
 };
@@ -11,6 +11,7 @@ export type RootStackParamList = {
 export type TabsParamList = {
   HomeTab: undefined;
   BorrowersTab: undefined;
+  AddLoanTab: undefined;
   ReportsTab: undefined;
   SettingsTab: undefined;
 };

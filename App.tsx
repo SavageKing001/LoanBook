@@ -2,10 +2,23 @@ import React, { useEffect, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createStackNavigator } from '@react-navigation/stack';
-import { Text, View, ActivityIndicator, Platform, StatusBar } from 'react-native';
+import {
+  Text, View, ActivityIndicator, Platform, StatusBar,
+  StyleSheet, Dimensions,
+} from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { enableScreens } from 'react-native-screens';
+import Svg, {
+  Defs, RadialGradient, LinearGradient as SvgGradient,
+  Stop, Rect, Ellipse, Circle,
+} from 'react-native-svg';
 import { COLORS } from './constants/colors';
 import type { RootStackParamList, AppStackParamList, TabsParamList } from './types/navigation';
 import { supabase } from './lib/supabase';
+import CustomBottomTabBar from './components/CustomBottomTabBar';
+import { ThemeProvider, useTheme } from './contexts/ThemeContext';
+
+enableScreens();
 
 import LoginScreen from './screens/LoginScreen';
 import OnboardingScreen from './screens/OnboardingScreen';
@@ -19,65 +32,106 @@ import ReportsScreen from './screens/ReportsScreen';
 import PaymentHistoryScreen from './screens/PaymentHistoryScreen';
 import ResetPasswordScreen from './screens/ResetPasswordScreen';
 
+const { width: W, height: H } = Dimensions.get('screen');
+
+/** Premium multi-orb gradient background — adapts to dark / light theme */
+function AppGradient() {
+  const { isDark } = useTheme();
+
+  if (!isDark) {
+    return (
+      <Svg width={W} height={H} style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Defs>
+          <SvgGradient id="bgL" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0"    stopColor="#D4EDDA" stopOpacity="1" />
+            <Stop offset="0.45" stopColor="#F0F9F1" stopOpacity="1" />
+            <Stop offset="1"    stopColor="#FAFFFE" stopOpacity="1" />
+          </SvgGradient>
+          <RadialGradient id="orb1L" cx="0.5" cy="0.5" r="0.5">
+            <Stop offset="0" stopColor="#4ADE80" stopOpacity="0.28" />
+            <Stop offset="1" stopColor="#4ADE80" stopOpacity="0" />
+          </RadialGradient>
+          <RadialGradient id="orb2L" cx="0.5" cy="0.5" r="0.5">
+            <Stop offset="0" stopColor="#A7F3D0" stopOpacity="0.22" />
+            <Stop offset="1" stopColor="#A7F3D0" stopOpacity="0" />
+          </RadialGradient>
+        </Defs>
+        <Rect width={W} height={H} fill="url(#bgL)" />
+        {/* Top-right green orb */}
+        <Ellipse cx={W * 0.82} cy={H * 0.08} rx={W * 0.55} ry={H * 0.18} fill="url(#orb1L)" />
+        {/* Bottom-left soft orb */}
+        <Ellipse cx={W * 0.18} cy={H * 0.88} rx={W * 0.48} ry={H * 0.16} fill="url(#orb2L)" />
+      </Svg>
+    );
+  }
+
+  /* ── DARK MODE: vivid black + green gradient ── */
+  return (
+    <Svg width={W} height={H} style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Defs>
+        {/* Pure black base, green wash at very top */}
+        <SvgGradient id="bgD" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0"    stopColor="#071A0D" stopOpacity="1" />
+          <Stop offset="0.28" stopColor="#020A04" stopOpacity="1" />
+          <Stop offset="1"    stopColor="#000000" stopOpacity="1" />
+        </SvgGradient>
+        {/* Large vivid green — top centre bloom */}
+        <RadialGradient id="orb1" cx="0.5" cy="0.5" r="0.5">
+          <Stop offset="0" stopColor="#16A34A" stopOpacity="0.80" />
+          <Stop offset="0.5" stopColor="#16A34A" stopOpacity="0.30" />
+          <Stop offset="1" stopColor="#16A34A" stopOpacity="0" />
+        </RadialGradient>
+        {/* Secondary green — upper-left */}
+        <RadialGradient id="orb2" cx="0.5" cy="0.5" r="0.5">
+          <Stop offset="0" stopColor="#22C55E" stopOpacity="0.50" />
+          <Stop offset="1" stopColor="#22C55E" stopOpacity="0" />
+        </RadialGradient>
+        {/* Soft emerald — bottom-left counter-glow */}
+        <RadialGradient id="orb3" cx="0.5" cy="0.5" r="0.5">
+          <Stop offset="0" stopColor="#10B981" stopOpacity="0.28" />
+          <Stop offset="1" stopColor="#10B981" stopOpacity="0" />
+        </RadialGradient>
+        {/* Tiny gold spark — bottom-right */}
+        <RadialGradient id="orb4" cx="0.5" cy="0.5" r="0.5">
+          <Stop offset="0" stopColor="#D4A843" stopOpacity="0.18" />
+          <Stop offset="1" stopColor="#D4A843" stopOpacity="0" />
+        </RadialGradient>
+      </Defs>
+
+      {/* Pure black base */}
+      <Rect width={W} height={H} fill="url(#bgD)" />
+
+      {/* Orb 1 — large green bloom, top-centre */}
+      <Ellipse cx={W * 0.55} cy={H * -0.04} rx={W * 0.75} ry={H * 0.30} fill="url(#orb1)" />
+      {/* Orb 2 — vivid green, upper-left */}
+      <Ellipse cx={W * 0.0} cy={H * 0.12} rx={W * 0.52} ry={H * 0.20} fill="url(#orb2)" />
+      {/* Orb 3 — soft emerald counter-glow, bottom-left */}
+      <Ellipse cx={W * 0.10} cy={H * 0.88} rx={W * 0.50} ry={H * 0.18} fill="url(#orb3)" />
+      {/* Orb 4 — gold micro-accent, bottom-right */}
+      <Ellipse cx={W * 0.05} cy={H * 0.45} rx={W * 0.30} ry={H * 0.10} fill="url(#orb4)" />
+    </Svg>
+  );
+}
+
 const Tab = createBottomTabNavigator<TabsParamList>();
 const RootStack = createStackNavigator<RootStackParamList>();
 const AppStack = createStackNavigator<AppStackParamList>();
 
+function EmptyScreen() {
+  return <View style={{ flex: 1, backgroundColor: 'transparent' }} />;
+}
+
 function TabNavigator() {
   return (
     <Tab.Navigator
-      screenOptions={{
-        headerShown: false,
-        tabBarStyle: {
-          backgroundColor: COLORS.card,
-          borderTopColor: COLORS.cardBorder,
-          borderTopWidth: 1,
-          paddingBottom: Platform.OS === 'ios' ? 24 : 12,
-          paddingTop: 10,
-          height: Platform.OS === 'ios' ? 84 : 68,
-        },
-        tabBarActiveTintColor: COLORS.gold,
-        tabBarInactiveTintColor: COLORS.muted,
-        tabBarLabelStyle: {
-          fontSize: 10,
-          fontWeight: '600',
-          letterSpacing: 0.5,
-          marginTop: 2,
-        },
-      }}
+      tabBar={(props) => <CustomBottomTabBar {...props} />}
+      screenOptions={{ headerShown: false }}
     >
-      <Tab.Screen
-        name="HomeTab"
-        component={DashboardScreen}
-        options={{
-          tabBarLabel: 'HOME',
-          tabBarIcon: ({ color }) => <Text style={{ fontSize: 22 }}>🏠</Text>,
-        }}
-      />
-      <Tab.Screen
-        name="BorrowersTab"
-        component={BorrowersScreen}
-        options={{
-          tabBarLabel: 'BORROWERS',
-          tabBarIcon: ({ color }) => <Text style={{ fontSize: 22 }}>👥</Text>,
-        }}
-      />
-      <Tab.Screen
-        name="ReportsTab"
-        component={ReportsScreen}
-        options={{
-          tabBarLabel: 'REPORTS',
-          tabBarIcon: ({ color }) => <Text style={{ fontSize: 22 }}>📊</Text>,
-        }}
-      />
-      <Tab.Screen
-        name="SettingsTab"
-        component={SettingsScreen}
-        options={{
-          tabBarLabel: 'SETTINGS',
-          tabBarIcon: ({ color }) => <Text style={{ fontSize: 22 }}>⚙️</Text>,
-        }}
-      />
+      <Tab.Screen name="HomeTab"      component={DashboardScreen} options={{ tabBarLabel: 'Home' }} />
+      <Tab.Screen name="BorrowersTab" component={BorrowersScreen} options={{ tabBarLabel: 'Borrowers' }} />
+      <Tab.Screen name="AddLoanTab"   component={EmptyScreen}     options={{ tabBarLabel: '' }} />
+      <Tab.Screen name="ReportsTab"   component={ReportsScreen}   options={{ tabBarLabel: 'Reports' }} />
+      <Tab.Screen name="SettingsTab"  component={SettingsScreen}  options={{ tabBarLabel: 'More' }} />
     </Tab.Navigator>
   );
 }
@@ -85,59 +139,87 @@ function TabNavigator() {
 function AppNavigator() {
   return (
     <AppStack.Navigator screenOptions={{ headerShown: false }}>
-      <AppStack.Screen name="Tabs" component={TabNavigator} />
-      <AppStack.Screen name="AddLoan" component={AddLoanScreen} />
-      <AppStack.Screen name="LoanDetail" component={LoanDetailScreen} />
-      <AppStack.Screen name="EditLoan" component={EditLoanScreen} />
+      <AppStack.Screen name="Tabs"           component={TabNavigator} />
+      <AppStack.Screen name="AddLoan"        component={AddLoanScreen} />
+      <AppStack.Screen name="LoanDetail"     component={LoanDetailScreen} />
+      <AppStack.Screen name="EditLoan"       component={EditLoanScreen} />
       <AppStack.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
     </AppStack.Navigator>
   );
 }
 
-export default function App() {
+function RootApp() {
+  const { isDark } = useTheme();
   const [initialRoute, setInitialRoute] = useState<keyof RootStackParamList | null>(null);
 
   useEffect(() => {
-    // Set status bar style
-    StatusBar.setBarStyle('light-content');
+    StatusBar.setBarStyle(isDark ? 'light-content' : 'dark-content');
     if (Platform.OS === 'android') {
-      StatusBar.setBackgroundColor(COLORS.bg);
+      StatusBar.setBackgroundColor('transparent');
+      StatusBar.setTranslucent(true);
     }
     let mounted = true;
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
       setInitialRoute(data.session ? 'App' : 'Onboarding');
+    }).catch(() => {
+      if (!mounted) return;
+      setInitialRoute('Onboarding');
     });
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!mounted) return;
       setInitialRoute(session ? 'App' : 'Onboarding');
     });
-    return () => {
-      mounted = false;
-      sub.subscription.unsubscribe();
-    };
-  }, []);
+    return () => { mounted = false; sub.subscription.unsubscribe(); };
+  }, [isDark]);
+
+  const rootBg = isDark ? '#000000' : '#E8F5EA';
 
   if (!initialRoute) {
     return (
-      <View style={{ flex: 1, backgroundColor: COLORS.bg, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ flex: 1, backgroundColor: rootBg, alignItems: 'center', justifyContent: 'center' }}>
+        <AppGradient />
         <Text style={{ fontSize: 40 }}>📒</Text>
-        <Text style={{ color: COLORS.white, marginTop: 10, fontSize: 16, fontWeight: '700' }}>LoanBook</Text>
-        <Text style={{ color: COLORS.muted, marginTop: 4, fontSize: 12 }}>Restoring your session...</Text>
+        <Text style={{ color: isDark ? '#FFFFFF' : '#111111', marginTop: 10, fontSize: 16, fontWeight: '700' }}>
+          LoanBook
+        </Text>
+        <Text style={{ color: isDark ? '#888' : '#555', marginTop: 4, fontSize: 12 }}>
+          Restoring your session...
+        </Text>
         <ActivityIndicator color={COLORS.gold} style={{ marginTop: 16 }} />
       </View>
     );
   }
 
   return (
-    <NavigationContainer>
-      <StatusBar barStyle="light-content" backgroundColor={COLORS.bg} />
-      <RootStack.Navigator screenOptions={{ headerShown: false }} initialRouteName={initialRoute}>
-        <RootStack.Screen name="Onboarding" component={OnboardingScreen} />
-        <RootStack.Screen name="Login" component={LoginScreen} />
-        <RootStack.Screen name="ResetPassword" component={ResetPasswordScreen} />
-        <RootStack.Screen name="App" component={AppNavigator} />
-      </RootStack.Navigator>
-    </NavigationContainer>
+    <View style={{ flex: 1, backgroundColor: rootBg }}>
+      <AppGradient />
+      <NavigationContainer>
+        <StatusBar
+          barStyle={isDark ? 'light-content' : 'dark-content'}
+          backgroundColor="transparent"
+          translucent
+        />
+        <RootStack.Navigator
+          screenOptions={{ headerShown: false }}
+          initialRouteName={initialRoute}
+        >
+          <RootStack.Screen name="Onboarding"    component={OnboardingScreen} />
+          <RootStack.Screen name="Login"         component={LoginScreen} />
+          <RootStack.Screen name="ResetPassword" component={ResetPasswordScreen} />
+          <RootStack.Screen name="App"           component={AppNavigator} />
+        </RootStack.Navigator>
+      </NavigationContainer>
+    </View>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <RootApp />
+      </ThemeProvider>
+    </SafeAreaProvider>
   );
 }

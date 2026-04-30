@@ -1,8 +1,9 @@
 import React, { useState, useCallback } from 'react';
 import {
   StyleSheet, Text, View, ScrollView, TouchableOpacity,
-  SafeAreaView, ActivityIndicator, Modal, Linking, Platform
+  ActivityIndicator, Modal, Linking, Platform
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
@@ -27,6 +28,23 @@ function getMonthsBetween(startDate: string) {
 
 function formatMonth(date: Date) {
   return date.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+}
+
+function getCurrentMonthLabel() {
+  return new Date().toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
+}
+
+type MonthStatus = 'paid' | 'current' | 'overdue' | 'future';
+
+function getMonthStatus(month: Date, paidMonths: string[]): MonthStatus {
+  const label = formatMonth(month);
+  if (paidMonths.includes(label)) return 'paid';
+  const today = new Date();
+  const isCurrentMonth =
+    month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth();
+  if (isCurrentMonth) return 'current';
+  if (month > today) return 'future';
+  return 'overdue';
 }
 
 function ConfirmModal({ visible, title, message, onConfirm, onCancel, confirmText = 'Confirm', danger = false }: any) {
@@ -73,6 +91,7 @@ export default function LoanDetailScreen({ route, navigation }: any) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [pendingPaymentMonth, setPendingPaymentMonth] = useState<string | null>(null);
 
   useFocusEffect(useCallback(() => {
     loadData();
@@ -107,8 +126,7 @@ export default function LoanDetailScreen({ route, navigation }: any) {
   const handleMarkPaid = async (monthLabel: string) => {
     const user = await getCurrentUser();
     if (!user) return;
-    const alreadyPaid = paidMonths.includes(monthLabel);
-    if (alreadyPaid) return;
+    if (paidMonths.includes(monthLabel)) return;
     try {
       const monthly = calcMonthly(loan);
       await supabase.from('payments').insert([{
@@ -122,6 +140,13 @@ export default function LoanDetailScreen({ route, navigation }: any) {
     } catch (e) {
       console.error(e);
     }
+  };
+
+  const confirmPayment = async () => {
+    if (!pendingPaymentMonth) return;
+    const monthLabel = pendingPaymentMonth;
+    setPendingPaymentMonth(null);
+    await handleMarkPaid(monthLabel);
   };
 
   const handleDelete = async () => {
@@ -155,7 +180,6 @@ export default function LoanDetailScreen({ route, navigation }: any) {
     }
   };
 
-  // WhatsApp reminder
   const handleWhatsApp = () => {
     const rawPhone = loan.phone?.replace(/\D/g, '') || '';
     if (!rawPhone) return;
@@ -198,6 +222,14 @@ export default function LoanDetailScreen({ route, navigation }: any) {
         onConfirm={handleFinish}
         onCancel={() => setShowFinishConfirm(false)}
         confirmText="Finish Loan"
+      />
+      <ConfirmModal
+        visible={!!pendingPaymentMonth}
+        title={`Mark ${pendingPaymentMonth} as paid?`}
+        message={`Record interest payment of ₹${monthly.toLocaleString()} for ${pendingPaymentMonth}`}
+        onConfirm={confirmPayment}
+        onCancel={() => setPendingPaymentMonth(null)}
+        confirmText="Mark Paid"
       />
 
       {/* Header */}
@@ -306,18 +338,69 @@ export default function LoanDetailScreen({ route, navigation }: any) {
             <View style={styles.monthsGrid}>
               {months.map((month, i) => {
                 const label = formatMonth(month);
-                const paid = paidMonths.includes(label);
+                const status = getMonthStatus(month, paidMonths);
+                const isDisabled = status === 'paid' || status === 'future';
+
+                const rowStyle = [
+                  styles.monthRow,
+                  status === 'paid' && styles.monthRowPaid,
+                  status === 'current' && styles.monthRowCurrent,
+                  status === 'overdue' && styles.monthRowOverdue,
+                  status === 'future' && styles.monthRowFuture,
+                ];
+
+                const checkboxStyle = [
+                  styles.checkbox,
+                  status === 'paid' && styles.checkboxPaid,
+                  status === 'current' && styles.checkboxCurrent,
+                  status === 'overdue' && styles.checkboxOverdue,
+                  status === 'future' && styles.checkboxFuture,
+                ];
+
                 return (
                   <TouchableOpacity
                     key={i}
-                    style={[styles.monthChip, paid ? styles.monthChipPaid : styles.monthChipUnpaid]}
-                    onPress={() => !paid && handleMarkPaid(label)}
-                    disabled={paid}
+                    style={rowStyle}
+                    onPress={() => !isDisabled && setPendingPaymentMonth(label)}
+                    disabled={isDisabled}
+                    activeOpacity={isDisabled ? 1 : 0.7}
                   >
-                    <Text style={[styles.monthChipLabel, paid && styles.monthChipLabelPaid]}>{label}</Text>
-                    <Text style={styles.monthChipAmount}>
-                      {paid ? '✓ Paid' : `₹${monthly.toLocaleString()}`}
+                    {/* Checkbox */}
+                    <View style={checkboxStyle}>
+                      {status === 'paid' && (
+                        <Text style={styles.checkboxCheckmark}>✓</Text>
+                      )}
+                      {status === 'overdue' && (
+                        <View style={styles.overdueDot} />
+                      )}
+                    </View>
+
+                    {/* Month label */}
+                    <Text style={[
+                      styles.monthLabel,
+                      status === 'paid' && styles.monthLabelPaid,
+                      status === 'current' && styles.monthLabelCurrent,
+                      status === 'overdue' && styles.monthLabelOverdue,
+                      status === 'future' && styles.monthLabelFuture,
+                    ]}>
+                      {label}
                     </Text>
+
+                    {/* Right side */}
+                    <View style={styles.monthRight}>
+                      {status === 'paid' && (
+                        <Text style={styles.paidLabel}>✓ Paid</Text>
+                      )}
+                      {status === 'current' && (
+                        <Text style={styles.currentAmount}>₹{monthly.toLocaleString()}</Text>
+                      )}
+                      {status === 'overdue' && (
+                        <Text style={styles.overdueLabel}>Overdue</Text>
+                      )}
+                      {status === 'future' && (
+                        <Text style={styles.futureAmount}>₹{monthly.toLocaleString()}</Text>
+                      )}
+                    </View>
                   </TouchableOpacity>
                 );
               })}
@@ -339,7 +422,7 @@ export default function LoanDetailScreen({ route, navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
+  safe: { flex: 1, backgroundColor: '#000000' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.cardBorder, gap: 12 },
   backBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
@@ -378,12 +461,51 @@ const styles = StyleSheet.create({
   whatsappArrow: { color: '#25D366', fontSize: 18, fontWeight: '700' },
   sectionTitle: { color: COLORS.white, fontSize: 16, fontWeight: '700', marginBottom: 12 },
   monthsGrid: { gap: 8, marginBottom: 20 },
-  monthChip: { borderRadius: 12, padding: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderWidth: 1 },
-  monthChipPaid: { backgroundColor: COLORS.greenBg, borderColor: COLORS.green + '40' },
-  monthChipUnpaid: { backgroundColor: COLORS.card, borderColor: COLORS.cardBorder },
-  monthChipLabel: { color: COLORS.white, fontWeight: '600', fontSize: 14 },
-  monthChipLabelPaid: { color: COLORS.green },
-  monthChipAmount: { color: COLORS.muted, fontSize: 13 },
+
+  // Month row base
+  monthRow: {
+    borderRadius: 12,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    gap: 12,
+  },
+  monthRowPaid: { backgroundColor: '#041A08', borderColor: COLORS.green + '50' },
+  monthRowCurrent: { backgroundColor: COLORS.card, borderColor: COLORS.gold },
+  monthRowOverdue: { backgroundColor: COLORS.redBg, borderColor: COLORS.red + '60' },
+  monthRowFuture: { backgroundColor: '#0A0A0A', borderColor: '#1A1A1A' },
+
+  // Checkbox
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  checkboxPaid: { backgroundColor: COLORS.green },
+  checkboxCurrent: { borderWidth: 2, borderColor: COLORS.gold, backgroundColor: 'transparent' },
+  checkboxOverdue: { borderWidth: 2, borderColor: COLORS.red, backgroundColor: 'transparent' },
+  checkboxFuture: { borderWidth: 1, borderColor: '#333', backgroundColor: 'transparent' },
+  checkboxCheckmark: { color: '#000', fontSize: 13, fontWeight: '800' },
+  overdueDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.red },
+
+  // Month label
+  monthLabel: { flex: 1, fontSize: 14, fontWeight: '600' },
+  monthLabelPaid: { color: COLORS.green },
+  monthLabelCurrent: { color: COLORS.white },
+  monthLabelOverdue: { color: COLORS.white },
+  monthLabelFuture: { color: '#444' },
+
+  // Right side labels
+  monthRight: { alignItems: 'flex-end' },
+  paidLabel: { color: COLORS.green, fontSize: 13, fontWeight: '700' },
+  currentAmount: { color: COLORS.gold, fontSize: 13, fontWeight: '700' },
+  overdueLabel: { color: COLORS.red, fontSize: 13, fontWeight: '700' },
+  futureAmount: { color: '#444', fontSize: 13 },
+
   notesCard: { backgroundColor: COLORS.card, borderRadius: 14, padding: 16, borderWidth: 1, borderColor: COLORS.cardBorder, marginBottom: 12 },
   notesLabel: { color: COLORS.muted, fontSize: 11, marginBottom: 6 },
   notesText: { color: COLORS.white, fontSize: 14, lineHeight: 22 },

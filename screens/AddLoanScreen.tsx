@@ -1,13 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import {
   StyleSheet, Text, View, ScrollView, TouchableOpacity,
-  SafeAreaView, TextInput, Modal, ActivityIndicator
+  TextInput, Modal, ActivityIndicator, KeyboardAvoidingView, Platform, Dimensions
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
 import { useFreemium, FREE_LOAN_LIMIT } from '../hooks/useFreemium';
 import { getCurrentUser } from '../hooks/useCurrentUser';
 import UpgradeModal from '../components/UpgradeModal';
+import { GradientBackground } from '../components/TabScreenWrapper';
+import { useTheme } from '../contexts/ThemeContext';
 
 const COUNTRY_CODES = [
   { code: '+91', flag: '🇮🇳', name: 'India', maxLen: 10 },
@@ -26,14 +29,28 @@ const LOAN_TYPES = [
   { key: 'business', label: 'Business Loan', icon: '💼' },
 ];
 
+function KAVWrapper({ children }: { children: React.ReactNode }) {
+  if (Platform.OS === 'web') return <>{children}</>;
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+    >
+      {children}
+    </KeyboardAvoidingView>
+  );
+}
+
 export default function AddLoanScreen({ navigation }: any) {
+  const { isDark, theme: T } = useTheme();
+  const { bottom: bottomInset } = useSafeAreaInsets();
   const { canAddLoan, loansRemaining, isPro, upgradeToPro, refresh } = useFreemium();
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [gateChecked, setGateChecked] = useState(false);
 
   const [loanType, setLoanType] = useState<'loan' | 'rental' | 'business'>('loan');
 
-  // Common fields
   const [borrowerName, setBorrowerName] = useState('');
   const [selectedCountry, setSelectedCountry] = useState(COUNTRY_CODES[0]);
   const [phone, setPhone] = useState('');
@@ -41,7 +58,6 @@ export default function AddLoanScreen({ navigation }: any) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  // Loan / Business fields
   const [principal, setPrincipal] = useState('');
   const [interestRate, setInterestRate] = useState('');
   const [interestType, setInterestType] = useState('simple');
@@ -50,7 +66,6 @@ export default function AddLoanScreen({ navigation }: any) {
   const [duration, setDuration] = useState('');
   const [durationUnit, setDurationUnit] = useState('Months');
 
-  // Rental fields
   const [propertyAddress, setPropertyAddress] = useState('');
   const [monthlyRent, setMonthlyRent] = useState('');
   const [deposit, setDeposit] = useState('');
@@ -134,266 +149,276 @@ export default function AddLoanScreen({ navigation }: any) {
   const isRental = loanType === 'rental';
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={[s.root, { backgroundColor: isDark ? '#000000' : '#E8F5EA' }, Platform.OS === 'web' && { height: Dimensions.get('window').height }]}>
+      {/* Gradient background layer */}
+      <GradientBackground intense />
+
       <UpgradeModal visible={showUpgrade} onClose={handleUpgradeClose} onUpgrade={handleUpgrade} reason="limit" />
 
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
-          <Text style={styles.backArrow}>←</Text>
+      {/* Header */}
+      <View style={[s.header, { borderBottomColor: T.cardBorder }]}>
+        <TouchableOpacity style={[s.backBtn, { backgroundColor: T.card, borderColor: T.cardBorder }]} onPress={() => navigation.goBack()}>
+          <Text style={[s.backArrow, { color: T.text }]}>←</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>New Entry</Text>
-        <TouchableOpacity style={styles.saveBtn} onPress={handleSave} disabled={saving}>
-          {saving ? <ActivityIndicator size="small" color="#000" /> : <Text style={styles.saveBtnText}>Save</Text>}
+        <Text style={[s.headerTitle, { color: T.text }]}>New Entry</Text>
+        <TouchableOpacity style={[s.saveBtn, { backgroundColor: T.gold }]} onPress={handleSave} disabled={saving}>
+          {saving ? <ActivityIndicator size="small" color="#000" /> : <Text style={s.saveBtnText}>Save</Text>}
         </TouchableOpacity>
       </View>
 
       {!isPro && canAddLoan && (
-        <TouchableOpacity style={styles.freemiumBanner} onPress={() => setShowUpgrade(true)}>
-          <Text style={styles.freemiumBannerText}>
+        <TouchableOpacity style={[s.freemiumBanner, { backgroundColor: T.gold + '18', borderBottomColor: T.gold + '40' }]} onPress={() => setShowUpgrade(true)}>
+          <Text style={[s.freemiumBannerText, { color: T.gold }]}>
             {loansRemaining === 1 ? '⚠️ Last free slot!' : `📊 ${loansRemaining} of ${FREE_LOAN_LIMIT} free slots remaining`}
           </Text>
-          <Text style={styles.freemiumBannerCta}>Upgrade ›</Text>
+          <Text style={[s.freemiumBannerCta, { color: T.gold }]}>Upgrade ›</Text>
         </TouchableOpacity>
       )}
 
       {error ? (
-        <TouchableOpacity style={styles.errorBanner} onPress={() => setError('')}>
-          <Text style={styles.errorBannerText}>⚠️ {error} (tap to dismiss)</Text>
+        <TouchableOpacity style={s.errorBanner} onPress={() => setError('')}>
+          <Text style={s.errorBannerText}>⚠️ {error} (tap to dismiss)</Text>
         </TouchableOpacity>
       ) : null}
 
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+      <KAVWrapper>
+        <ScrollView
+          style={s.scrollView}
+          contentContainerStyle={[s.scrollContent, { paddingBottom: bottomInset + 120, minHeight: '100%' }]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
 
-        {/* TYPE SELECTOR */}
-        <Text style={styles.sectionLabel}>TYPE</Text>
-        <View style={styles.typeRow}>
-          {LOAN_TYPES.map(t => (
-            <TouchableOpacity
-              key={t.key}
-              style={[styles.typeCard, loanType === t.key && styles.typeCardActive]}
-              onPress={() => setLoanType(t.key as any)}
-            >
-              <Text style={styles.typeIcon}>{t.icon}</Text>
-              <Text style={[styles.typeLabel, loanType === t.key && styles.typeLabelActive]}>{t.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* BORROWER / TENANT INFO */}
-        <Text style={styles.sectionLabel}>{isRental ? 'TENANT INFO' : 'BORROWER INFO'}</Text>
-        <View style={styles.card}>
-          <TextInput
-            style={styles.input}
-            placeholder={isRental ? 'Tenant Full Name *' : 'Full Name *'}
-            placeholderTextColor={COLORS.muted}
-            value={borrowerName}
-            onChangeText={setBorrowerName}
-          />
-          <View style={styles.inputDivider} />
-          <View style={styles.phoneRow}>
-            <TouchableOpacity style={styles.countryBtn} onPress={() => setShowCountryPicker(true)}>
-              <Text style={styles.countryFlag}>{selectedCountry.flag}</Text>
-              <Text style={styles.countryCode}>{selectedCountry.code}</Text>
-              <Text style={styles.countryChevron}>▾</Text>
-            </TouchableOpacity>
-            <TextInput
-              style={styles.phoneInput}
-              placeholder="Phone number"
-              placeholderTextColor={COLORS.muted}
-              value={phone}
-              onChangeText={setPhone}
-              keyboardType="phone-pad"
-              maxLength={selectedCountry.maxLen}
-            />
+          {/* TYPE SELECTOR */}
+          <Text style={[s.sectionLabel, { color: T.textMuted }]}>TYPE</Text>
+          <View style={s.typeRow}>
+            {LOAN_TYPES.map(t => (
+              <TouchableOpacity
+                key={t.key}
+                style={[s.typeCard, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }, loanType === t.key && { borderColor: T.gold, backgroundColor: T.gold + '18' }]}
+                onPress={() => setLoanType(t.key as any)}
+              >
+                <Text style={s.typeIcon}>{t.icon}</Text>
+                <Text style={[s.typeLabel, { color: T.textMuted }, loanType === t.key && { color: T.gold }]}>{t.label}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
-        </View>
 
-        {/* RENTAL FIELDS */}
-        {isRental && (
-          <>
-            <Text style={styles.sectionLabel}>PROPERTY DETAILS</Text>
-            <View style={styles.card}>
+          {/* BORROWER / TENANT INFO */}
+          <Text style={[s.sectionLabel, { color: T.textMuted }]}>{isRental ? 'TENANT INFO' : 'BORROWER INFO'}</Text>
+          <View style={[s.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
+            <TextInput
+              style={[s.input, { color: T.text }]}
+              placeholder={isRental ? 'Tenant Full Name *' : 'Full Name *'}
+              placeholderTextColor={T.textMuted}
+              value={borrowerName}
+              onChangeText={setBorrowerName}
+            />
+            <View style={[s.inputDivider, { backgroundColor: T.divider }]} />
+            <View style={s.phoneRow}>
+              <TouchableOpacity style={[s.countryBtn, { borderRightColor: T.divider }]} onPress={() => setShowCountryPicker(true)}>
+                <Text style={s.countryFlag}>{selectedCountry.flag}</Text>
+                <Text style={[s.countryCode, { color: T.text }]}>{selectedCountry.code}</Text>
+                <Text style={[s.countryChevron, { color: T.textMuted }]}>▾</Text>
+              </TouchableOpacity>
               <TextInput
-                style={styles.input}
-                placeholder="Property Address (optional)"
-                placeholderTextColor={COLORS.muted}
-                value={propertyAddress}
-                onChangeText={setPropertyAddress}
+                style={[s.phoneInput, { color: T.text }]}
+                placeholder="Phone number"
+                placeholderTextColor={T.textMuted}
+                value={phone}
+                onChangeText={setPhone}
+                keyboardType="phone-pad"
+                maxLength={selectedCountry.maxLen}
               />
-              <View style={styles.inputDivider} />
-              <View style={styles.inputRow}>
-                <Text style={styles.inputPrefix}>₹</Text>
-                <TextInput
-                  style={styles.inputInner}
-                  placeholder="Monthly Rent *"
-                  placeholderTextColor={COLORS.muted}
-                  value={monthlyRent}
-                  onChangeText={setMonthlyRent}
-                  keyboardType="numeric"
-                />
-              </View>
-              <View style={styles.inputDivider} />
-              <View style={styles.inputRow}>
-                <Text style={styles.inputPrefix}>₹</Text>
-                <TextInput
-                  style={styles.inputInner}
-                  placeholder="Security Deposit (optional)"
-                  placeholderTextColor={COLORS.muted}
-                  value={deposit}
-                  onChangeText={setDeposit}
-                  keyboardType="numeric"
-                />
-              </View>
-              <View style={styles.inputDivider} />
-              <Text style={styles.fieldLabel}>Rent Frequency</Text>
-              <View style={styles.segmentRow}>
-                {['Monthly', 'Quarterly', 'Yearly'].map(f => (
-                  <TouchableOpacity key={f} style={[styles.segmentBtn, rentFrequency === f && styles.segmentBtnActive]} onPress={() => setRentFrequency(f)}>
-                    <Text style={[styles.segmentBtnText, rentFrequency === f && styles.segmentBtnTextActive]}>{f}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          </>
-        )}
-
-        {/* LOAN FIELDS */}
-        {!isRental && (
-          <>
-            <Text style={styles.sectionLabel}>LOAN DETAILS</Text>
-            <View style={styles.card}>
-              <View style={styles.inputRow}>
-                <Text style={styles.inputPrefix}>₹</Text>
-                <TextInput
-                  style={styles.inputInner}
-                  placeholder="Principal Amount *"
-                  placeholderTextColor={COLORS.muted}
-                  value={principal}
-                  onChangeText={setPrincipal}
-                  keyboardType="numeric"
-                />
-              </View>
-              <View style={styles.inputDivider} />
-              <View style={styles.inputRow}>
-                <TextInput
-                  style={[styles.inputInner, { flex: 1 }]}
-                  placeholder="Interest Rate *"
-                  placeholderTextColor={COLORS.muted}
-                  value={interestRate}
-                  onChangeText={setInterestRate}
-                  keyboardType="numeric"
-                />
-                <Text style={styles.inputSuffix}>%</Text>
-              </View>
-              <View style={styles.inputDivider} />
-              <Text style={styles.fieldLabel}>Rate Frequency</Text>
-              <View style={styles.segmentRow}>
-                {['monthly', 'yearly'].map(f => (
-                  <TouchableOpacity key={f} style={[styles.segmentBtn, rateFrequency === f && styles.segmentBtnActive]} onPress={() => setRateFrequency(f)}>
-                    <Text style={[styles.segmentBtnText, rateFrequency === f && styles.segmentBtnTextActive]}>{f.charAt(0).toUpperCase() + f.slice(1)}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-              <View style={styles.inputDivider} />
-              <Text style={styles.fieldLabel}>Interest Type</Text>
-              <View style={styles.segmentRow}>
-                {['simple', 'compound'].map(t => (
-                  <TouchableOpacity key={t} style={[styles.segmentBtn, interestType === t && styles.segmentBtnActive]} onPress={() => setInterestType(t)}>
-                    <Text style={[styles.segmentBtnText, interestType === t && styles.segmentBtnTextActive]}>{t.charAt(0).toUpperCase() + t.slice(1)}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-
-            <Text style={styles.sectionLabel}>REPAYMENT</Text>
-            <View style={styles.card}>
-              <Text style={styles.fieldLabel}>Repayment Type</Text>
-              <View style={styles.segmentRow}>
-                {['Interest Only', 'EMI', 'Bullet'].map(t => (
-                  <TouchableOpacity key={t} style={[styles.segmentBtn, repaymentType === t && styles.segmentBtnActive]} onPress={() => setRepaymentType(t)}>
-                    <Text style={[styles.segmentBtnText, repaymentType === t && styles.segmentBtnTextActive]}>{t}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          </>
-        )}
-
-        {/* TIMELINE */}
-        <Text style={styles.sectionLabel}>{isRental ? 'LEASE PERIOD' : 'TIMELINE'}</Text>
-        <View style={styles.card}>
-          <Text style={styles.fieldLabel}>{isRental ? 'Lease Start Date' : 'Start Date'}</Text>
-          <TouchableOpacity style={styles.datePickerBtn} onPress={() => setShowDatePicker(true)}>
-            <Text style={styles.datePickerText}>📅 {dateLabel}</Text>
-            <Text style={styles.datePickerChevron}>▾</Text>
-          </TouchableOpacity>
-          <View style={styles.inputDivider} />
-          <Text style={styles.fieldLabel}>{isRental ? 'Lease Duration (optional)' : 'Duration (optional)'}</Text>
-          <View style={styles.durationRow}>
-            <TextInput
-              style={[styles.input, { flex: 1 }]}
-              placeholder="e.g. 12"
-              placeholderTextColor={COLORS.muted}
-              value={duration}
-              onChangeText={setDuration}
-              keyboardType="numeric"
-            />
-            <View style={styles.durationUnitRow}>
-              {['Days', 'Months', 'Years'].map(u => (
-                <TouchableOpacity key={u} style={[styles.durationUnitBtn, durationUnit === u && styles.durationUnitBtnActive]} onPress={() => setDurationUnit(u)}>
-                  <Text style={[styles.durationUnitText, durationUnit === u && styles.durationUnitTextActive]}>{u}</Text>
-                </TouchableOpacity>
-              ))}
             </View>
           </View>
-        </View>
 
-        <Text style={styles.sectionLabel}>NOTES (OPTIONAL)</Text>
-        <View style={styles.card}>
-          <TextInput
-            style={[styles.input, styles.notesInput]}
-            placeholder={isRental ? "Property condition, special terms..." : "Any extra notes..."}
-            placeholderTextColor={COLORS.muted}
-            value={notes}
-            onChangeText={setNotes}
-            multiline
-            numberOfLines={3}
-          />
-        </View>
+          {/* RENTAL FIELDS */}
+          {isRental && (
+            <>
+              <Text style={[s.sectionLabel, { color: T.textMuted }]}>PROPERTY DETAILS</Text>
+              <View style={[s.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
+                <TextInput
+                  style={[s.input, { color: T.text }]}
+                  placeholder="Property Address (optional)"
+                  placeholderTextColor={T.textMuted}
+                  value={propertyAddress}
+                  onChangeText={setPropertyAddress}
+                />
+                <View style={[s.inputDivider, { backgroundColor: T.divider }]} />
+                <View style={s.inputRow}>
+                  <Text style={[s.inputPrefix, { color: T.textMuted }]}>₹</Text>
+                  <TextInput
+                    style={[s.inputInner, { color: T.text }]}
+                    placeholder="Monthly Rent *"
+                    placeholderTextColor={T.textMuted}
+                    value={monthlyRent}
+                    onChangeText={setMonthlyRent}
+                    keyboardType="numeric"
+                  />
+                </View>
+                <View style={[s.inputDivider, { backgroundColor: T.divider }]} />
+                <View style={s.inputRow}>
+                  <Text style={[s.inputPrefix, { color: T.textMuted }]}>₹</Text>
+                  <TextInput
+                    style={[s.inputInner, { color: T.text }]}
+                    placeholder="Security Deposit (optional)"
+                    placeholderTextColor={T.textMuted}
+                    value={deposit}
+                    onChangeText={setDeposit}
+                    keyboardType="numeric"
+                  />
+                </View>
+                <View style={[s.inputDivider, { backgroundColor: T.divider }]} />
+                <Text style={[s.fieldLabel, { color: T.textMuted }]}>Rent Frequency</Text>
+                <View style={s.segmentRow}>
+                  {['Monthly', 'Quarterly', 'Yearly'].map(f => (
+                    <TouchableOpacity key={f} style={[s.segmentBtn, { backgroundColor: T.inputBg, borderColor: T.cardBorder }, rentFrequency === f && { backgroundColor: T.gold, borderColor: T.gold }]} onPress={() => setRentFrequency(f)}>
+                      <Text style={[s.segmentBtnText, { color: T.textMuted }, rentFrequency === f && s.segmentBtnTextActive]}>{f}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            </>
+          )}
 
-        <View style={{ height: 40 }} />
-      </ScrollView>
+          {/* LOAN FIELDS */}
+          {!isRental && (
+            <>
+              <Text style={[s.sectionLabel, { color: T.textMuted }]}>LOAN DETAILS</Text>
+              <View style={[s.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
+                <View style={s.inputRow}>
+                  <Text style={[s.inputPrefix, { color: T.textMuted }]}>₹</Text>
+                  <TextInput
+                    style={[s.inputInner, { color: T.text }]}
+                    placeholder="Principal Amount *"
+                    placeholderTextColor={T.textMuted}
+                    value={principal}
+                    onChangeText={setPrincipal}
+                    keyboardType="numeric"
+                  />
+                </View>
+                <View style={[s.inputDivider, { backgroundColor: T.divider }]} />
+                <View style={s.inputRow}>
+                  <TextInput
+                    style={[s.inputInner, { flex: 1, color: T.text }]}
+                    placeholder="Interest Rate *"
+                    placeholderTextColor={T.textMuted}
+                    value={interestRate}
+                    onChangeText={setInterestRate}
+                    keyboardType="numeric"
+                  />
+                  <Text style={[s.inputSuffix, { color: T.textMuted }]}>%</Text>
+                </View>
+                <View style={[s.inputDivider, { backgroundColor: T.divider }]} />
+                <Text style={[s.fieldLabel, { color: T.textMuted }]}>Rate Frequency</Text>
+                <View style={s.segmentRow}>
+                  {['monthly', 'yearly'].map(f => (
+                    <TouchableOpacity key={f} style={[s.segmentBtn, { backgroundColor: T.inputBg, borderColor: T.cardBorder }, rateFrequency === f && { backgroundColor: T.gold, borderColor: T.gold }]} onPress={() => setRateFrequency(f)}>
+                      <Text style={[s.segmentBtnText, { color: T.textMuted }, rateFrequency === f && s.segmentBtnTextActive]}>{f.charAt(0).toUpperCase() + f.slice(1)}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <View style={[s.inputDivider, { backgroundColor: T.divider }]} />
+                <Text style={[s.fieldLabel, { color: T.textMuted }]}>Interest Type</Text>
+                <View style={s.segmentRow}>
+                  {['simple', 'compound'].map(t => (
+                    <TouchableOpacity key={t} style={[s.segmentBtn, { backgroundColor: T.inputBg, borderColor: T.cardBorder }, interestType === t && { backgroundColor: T.gold, borderColor: T.gold }]} onPress={() => setInterestType(t)}>
+                      <Text style={[s.segmentBtnText, { color: T.textMuted }, interestType === t && s.segmentBtnTextActive]}>{t.charAt(0).toUpperCase() + t.slice(1)}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <Text style={[s.sectionLabel, { color: T.textMuted }]}>REPAYMENT</Text>
+              <View style={[s.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
+                <Text style={[s.fieldLabel, { color: T.textMuted }]}>Repayment Type</Text>
+                <View style={s.segmentRow}>
+                  {['Interest Only', 'EMI', 'Bullet'].map(t => (
+                    <TouchableOpacity key={t} style={[s.segmentBtn, { backgroundColor: T.inputBg, borderColor: T.cardBorder }, repaymentType === t && { backgroundColor: T.gold, borderColor: T.gold }]} onPress={() => setRepaymentType(t)}>
+                      <Text style={[s.segmentBtnText, { color: T.textMuted }, repaymentType === t && s.segmentBtnTextActive]}>{t}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            </>
+          )}
+
+          {/* TIMELINE */}
+          <Text style={[s.sectionLabel, { color: T.textMuted }]}>{isRental ? 'LEASE PERIOD' : 'TIMELINE'}</Text>
+          <View style={[s.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
+            <Text style={[s.fieldLabel, { color: T.textMuted }]}>{isRental ? 'Lease Start Date' : 'Start Date'}</Text>
+            <TouchableOpacity style={s.datePickerBtn} onPress={() => setShowDatePicker(true)}>
+              <Text style={[s.datePickerText, { color: T.text }]}>📅 {dateLabel}</Text>
+              <Text style={[s.datePickerChevron, { color: T.textMuted }]}>▾</Text>
+            </TouchableOpacity>
+            <View style={[s.inputDivider, { backgroundColor: T.divider }]} />
+            <Text style={[s.fieldLabel, { color: T.textMuted }]}>{isRental ? 'Lease Duration (optional)' : 'Duration (optional)'}</Text>
+            <View style={s.durationRow}>
+              <TextInput
+                style={[s.input, { flex: 1, color: T.text }]}
+                placeholder="e.g. 12"
+                placeholderTextColor={T.textMuted}
+                value={duration}
+                onChangeText={setDuration}
+                keyboardType="numeric"
+              />
+              <View style={s.durationUnitRow}>
+                {['Days', 'Months', 'Years'].map(u => (
+                  <TouchableOpacity key={u} style={[s.durationUnitBtn, { backgroundColor: T.inputBg, borderColor: T.cardBorder }, durationUnit === u && { backgroundColor: T.gold, borderColor: T.gold }]} onPress={() => setDurationUnit(u)}>
+                    <Text style={[s.durationUnitText, { color: T.textMuted }, durationUnit === u && s.durationUnitTextActive]}>{u}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          </View>
+
+          <Text style={[s.sectionLabel, { color: T.textMuted }]}>NOTES (OPTIONAL)</Text>
+          <View style={[s.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
+            <TextInput
+              style={[s.input, s.notesInput, { color: T.text }]}
+              placeholder={isRental ? "Property condition, special terms..." : "Any extra notes..."}
+              placeholderTextColor={T.textMuted}
+              value={notes}
+              onChangeText={setNotes}
+              multiline
+              numberOfLines={3}
+            />
+          </View>
+
+        </ScrollView>
+      </KAVWrapper>
 
       {/* Date Picker Modal */}
       <Modal visible={showDatePicker} transparent animationType="slide">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowDatePicker(false)}>
-          <View style={styles.pickerSheet}>
-            <Text style={styles.pickerTitle}>Select Date</Text>
-            <View style={styles.pickerRow}>
-              <ScrollView style={styles.pickerCol} showsVerticalScrollIndicator={false}>
+        <TouchableOpacity style={s.modalOverlay} activeOpacity={1} onPress={() => setShowDatePicker(false)}>
+          <View style={[s.pickerSheet, { backgroundColor: T.cardSolid, borderColor: T.cardBorder }]}>
+            <Text style={[s.pickerTitle, { color: T.text }]}>Select Date</Text>
+            <View style={s.pickerRow}>
+              <ScrollView style={s.pickerCol} showsVerticalScrollIndicator={false}>
                 {Array.from({ length: 31 }, (_, i) => i + 1).map(d => (
-                  <TouchableOpacity key={d} style={[styles.pickerItem, startDay === d && styles.pickerItemActive]} onPress={() => setStartDay(d)}>
-                    <Text style={[styles.pickerItemText, startDay === d && styles.pickerItemTextActive]}>{String(d).padStart(2, '0')}</Text>
+                  <TouchableOpacity key={d} style={[s.pickerItem, startDay === d && { backgroundColor: T.gold }]} onPress={() => setStartDay(d)}>
+                    <Text style={[s.pickerItemText, { color: T.textMuted }, startDay === d && s.pickerItemTextActive]}>{String(d).padStart(2, '0')}</Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
-              <ScrollView style={styles.pickerCol} showsVerticalScrollIndicator={false}>
+              <ScrollView style={s.pickerCol} showsVerticalScrollIndicator={false}>
                 {MONTHS.map((m, i) => (
-                  <TouchableOpacity key={m} style={[styles.pickerItem, startMonth === i && styles.pickerItemActive]} onPress={() => setStartMonth(i)}>
-                    <Text style={[styles.pickerItemText, startMonth === i && styles.pickerItemTextActive]}>{m}</Text>
+                  <TouchableOpacity key={m} style={[s.pickerItem, startMonth === i && { backgroundColor: T.gold }]} onPress={() => setStartMonth(i)}>
+                    <Text style={[s.pickerItemText, { color: T.textMuted }, startMonth === i && s.pickerItemTextActive]}>{m}</Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
-              <ScrollView style={styles.pickerCol} showsVerticalScrollIndicator={false}>
+              <ScrollView style={s.pickerCol} showsVerticalScrollIndicator={false}>
                 {[2022,2023,2024,2025,2026,2027,2028].map(y => (
-                  <TouchableOpacity key={y} style={[styles.pickerItem, startYear === y && styles.pickerItemActive]} onPress={() => setStartYear(y)}>
-                    <Text style={[styles.pickerItemText, startYear === y && styles.pickerItemTextActive]}>{y}</Text>
+                  <TouchableOpacity key={y} style={[s.pickerItem, startYear === y && { backgroundColor: T.gold }]} onPress={() => setStartYear(y)}>
+                    <Text style={[s.pickerItemText, { color: T.textMuted }, startYear === y && s.pickerItemTextActive]}>{y}</Text>
                   </TouchableOpacity>
                 ))}
               </ScrollView>
             </View>
-            <TouchableOpacity style={styles.pickerDoneBtn} onPress={() => setShowDatePicker(false)}>
-              <Text style={styles.pickerDoneBtnText}>Done</Text>
+            <TouchableOpacity style={[s.pickerDoneBtn, { backgroundColor: T.gold }]} onPress={() => setShowDatePicker(false)}>
+              <Text style={s.pickerDoneBtnText}>Done</Text>
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
@@ -401,91 +426,86 @@ export default function AddLoanScreen({ navigation }: any) {
 
       {/* Country Picker */}
       <Modal visible={showCountryPicker} transparent animationType="slide">
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowCountryPicker(false)}>
-          <View style={styles.pickerSheet}>
-            <Text style={styles.pickerTitle}>Select Country Code</Text>
+        <TouchableOpacity style={s.modalOverlay} activeOpacity={1} onPress={() => setShowCountryPicker(false)}>
+          <View style={[s.pickerSheet, { backgroundColor: T.cardSolid, borderColor: T.cardBorder }]}>
+            <Text style={[s.pickerTitle, { color: T.text }]}>Select Country Code</Text>
             {COUNTRY_CODES.map(c => (
               <TouchableOpacity
                 key={c.code}
-                style={[styles.countryRow, selectedCountry.code === c.code && styles.countryRowActive]}
+                style={[s.countryRow, { borderBottomColor: T.divider }, selectedCountry.code === c.code && { backgroundColor: T.gold + '18' }]}
                 onPress={() => { setSelectedCountry(c); setPhone(''); setShowCountryPicker(false); }}
               >
-                <Text style={styles.countryRowFlag}>{c.flag}</Text>
-                <Text style={styles.countryRowName}>{c.name}</Text>
-                <Text style={styles.countryRowCode}>{c.code}</Text>
+                <Text style={s.countryRowFlag}>{c.flag}</Text>
+                <Text style={[s.countryRowName, { color: T.text }]}>{c.name}</Text>
+                <Text style={[s.countryRowCode, { color: T.textMuted }]}>{c.code}</Text>
               </TouchableOpacity>
             ))}
           </View>
         </TouchableOpacity>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.cardBorder },
-  backBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: COLORS.card, alignItems: 'center', justifyContent: 'center' },
-  backArrow: { color: COLORS.white, fontSize: 18 },
-  headerTitle: { color: COLORS.white, fontSize: 18, fontWeight: '700' },
-  saveBtn: { backgroundColor: COLORS.gold, paddingHorizontal: 20, paddingVertical: 8, borderRadius: 10 },
+const s = StyleSheet.create({
+  root: { flex: 1 },
+  scrollView: { flex: 1, backgroundColor: 'transparent' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1 },
+  backBtn: { width: 36, height: 36, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  backArrow: { fontSize: 18 },
+  headerTitle: { fontSize: 18, fontWeight: '700' },
+  saveBtn: { paddingHorizontal: 20, paddingVertical: 8, borderRadius: 10 },
   saveBtnText: { color: '#000', fontWeight: '800', fontSize: 14 },
-  freemiumBanner: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#1A1200', borderBottomWidth: 1, borderBottomColor: COLORS.gold + '40', paddingHorizontal: 16, paddingVertical: 10 },
-  freemiumBannerText: { color: COLORS.gold, fontSize: 12, flex: 1 },
-  freemiumBannerCta: { color: COLORS.gold, fontWeight: '800', fontSize: 13 },
+  freemiumBanner: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: 1, paddingHorizontal: 16, paddingVertical: 10 },
+  freemiumBannerText: { fontSize: 12, flex: 1 },
+  freemiumBannerCta: { fontWeight: '800', fontSize: 13 },
   errorBanner: { backgroundColor: COLORS.redBg, padding: 12, margin: 12, borderRadius: 10, borderWidth: 1, borderColor: COLORS.red },
   errorBannerText: { color: COLORS.red, fontSize: 13 },
-  container: { flex: 1, paddingHorizontal: 16 },
-  sectionLabel: { color: COLORS.muted, fontSize: 11, fontWeight: '600', letterSpacing: 1, marginTop: 20, marginBottom: 8 },
+  scrollContent: { paddingHorizontal: 16, paddingBottom: 60 },
+  sectionLabel: { fontSize: 11, fontWeight: '600', letterSpacing: 1, marginTop: 20, marginBottom: 8 },
   typeRow: { flexDirection: 'row', gap: 8, marginBottom: 4 },
-  typeCard: { flex: 1, backgroundColor: COLORS.card, borderRadius: 14, padding: 12, alignItems: 'center', borderWidth: 2, borderColor: COLORS.cardBorder, gap: 6 },
-  typeCardActive: { borderColor: COLORS.gold, backgroundColor: '#1A1200' },
+  typeCard: { flex: 1, borderRadius: 14, padding: 12, alignItems: 'center', borderWidth: 2, gap: 6 },
   typeIcon: { fontSize: 22 },
-  typeLabel: { color: COLORS.muted, fontSize: 9, fontWeight: '700', textAlign: 'center' },
-  typeLabelActive: { color: COLORS.gold },
-  card: { backgroundColor: COLORS.card, borderRadius: 14, borderWidth: 1, borderColor: COLORS.cardBorder, overflow: 'hidden', marginBottom: 4 },
-  input: { color: COLORS.white, fontSize: 15, paddingHorizontal: 16, paddingVertical: 14 },
-  inputDivider: { height: 1, backgroundColor: COLORS.cardBorder },
+  typeLabel: { fontSize: 9, fontWeight: '700', textAlign: 'center' },
+  card: { borderRadius: 14, borderWidth: 1, overflow: 'hidden', marginBottom: 4 },
+  input: { fontSize: 15, paddingHorizontal: 16, paddingVertical: 14 },
+  inputDivider: { height: 1 },
   inputRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 },
-  inputPrefix: { color: COLORS.muted, fontSize: 16, marginRight: 8 },
-  inputSuffix: { color: COLORS.muted, fontSize: 16, marginLeft: 8 },
-  inputInner: { flex: 1, color: COLORS.white, fontSize: 15, paddingVertical: 14 },
+  inputPrefix: { fontSize: 16, marginRight: 8 },
+  inputSuffix: { fontSize: 16, marginLeft: 8 },
+  inputInner: { flex: 1, fontSize: 15, paddingVertical: 14 },
   phoneRow: { flexDirection: 'row', alignItems: 'center' },
-  countryBtn: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 14, gap: 6, borderRightWidth: 1, borderRightColor: COLORS.cardBorder },
+  countryBtn: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 14, gap: 6, borderRightWidth: 1 },
   countryFlag: { fontSize: 20 },
-  countryCode: { color: COLORS.white, fontSize: 14, fontWeight: '600' },
-  countryChevron: { color: COLORS.muted, fontSize: 10 },
-  phoneInput: { flex: 1, color: COLORS.white, fontSize: 15, paddingHorizontal: 14, paddingVertical: 14 },
-  fieldLabel: { color: COLORS.muted, fontSize: 11, fontWeight: '600', letterSpacing: 0.5, paddingHorizontal: 16, paddingTop: 12, marginBottom: 8 },
+  countryCode: { fontSize: 14, fontWeight: '600' },
+  countryChevron: { fontSize: 10 },
+  phoneInput: { flex: 1, fontSize: 15, paddingHorizontal: 14, paddingVertical: 14 },
+  fieldLabel: { fontSize: 11, fontWeight: '600', letterSpacing: 0.5, paddingHorizontal: 16, paddingTop: 12, marginBottom: 8 },
   segmentRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 12 },
-  segmentBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, backgroundColor: '#0D0D0D', alignItems: 'center', borderWidth: 1, borderColor: COLORS.cardBorder },
-  segmentBtnActive: { backgroundColor: COLORS.gold, borderColor: COLORS.gold },
-  segmentBtnText: { color: COLORS.muted, fontSize: 12, fontWeight: '600' },
+  segmentBtn: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center', borderWidth: 1 },
+  segmentBtnText: { fontSize: 12, fontWeight: '600' },
   segmentBtnTextActive: { color: '#000' },
   datePickerBtn: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14 },
-  datePickerText: { color: COLORS.white, fontSize: 15 },
-  datePickerChevron: { color: COLORS.muted, fontSize: 12 },
+  datePickerText: { fontSize: 15 },
+  datePickerChevron: { fontSize: 12 },
   durationRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 12 },
   durationUnitRow: { flexDirection: 'row', gap: 6 },
-  durationUnitBtn: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, backgroundColor: '#0D0D0D', borderWidth: 1, borderColor: COLORS.cardBorder },
-  durationUnitBtnActive: { backgroundColor: COLORS.gold, borderColor: COLORS.gold },
-  durationUnitText: { color: COLORS.muted, fontSize: 12, fontWeight: '600' },
+  durationUnitBtn: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 8, borderWidth: 1 },
+  durationUnitText: { fontSize: 12, fontWeight: '600' },
   durationUnitTextActive: { color: '#000' },
   notesInput: { paddingTop: 14, minHeight: 80, textAlignVertical: 'top' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
-  pickerSheet: { backgroundColor: COLORS.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, borderWidth: 1, borderColor: COLORS.cardBorder },
-  pickerTitle: { color: COLORS.white, fontSize: 16, fontWeight: '700', marginBottom: 16, textAlign: 'center' },
+  pickerSheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, borderWidth: 1 },
+  pickerTitle: { fontSize: 16, fontWeight: '700', marginBottom: 16, textAlign: 'center' },
   pickerRow: { flexDirection: 'row', height: 200, gap: 8 },
   pickerCol: { flex: 1 },
   pickerItem: { paddingVertical: 10, alignItems: 'center', borderRadius: 8 },
-  pickerItemActive: { backgroundColor: COLORS.gold },
-  pickerItemText: { color: COLORS.muted, fontSize: 14 },
+  pickerItemText: { fontSize: 14 },
   pickerItemTextActive: { color: '#000', fontWeight: '700' },
-  pickerDoneBtn: { backgroundColor: COLORS.gold, borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 16 },
+  pickerDoneBtn: { borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 16 },
   pickerDoneBtnText: { color: '#000', fontWeight: '800', fontSize: 15 },
-  countryRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.cardBorder },
-  countryRowActive: { backgroundColor: '#1A1200' },
+  countryRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, borderBottomWidth: 1 },
   countryRowFlag: { fontSize: 24 },
-  countryRowName: { flex: 1, color: COLORS.white, fontSize: 15 },
-  countryRowCode: { color: COLORS.muted, fontSize: 14 },
+  countryRowName: { flex: 1, fontSize: 15 },
+  countryRowCode: { fontSize: 14 },
 });

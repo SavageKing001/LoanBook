@@ -1,12 +1,15 @@
 import React, { useState, useCallback } from 'react';
 import {
   StyleSheet, Text, View, ScrollView, TouchableOpacity,
-  SafeAreaView, TextInput, ActivityIndicator
+  TextInput, ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
 import { getCurrentUser } from '../hooks/useCurrentUser';
+import HeaderBar from '../components/HeaderBar';
+import TabScreenWrapper from '../components/TabScreenWrapper';
+import { useTheme } from '../contexts/ThemeContext';
 
 function calcMonthly(loan: any) {
   const rate = loan.rate_frequency === 'yearly' ? loan.interest_rate / 12 : loan.interest_rate;
@@ -15,6 +18,24 @@ function calcMonthly(loan: any) {
 
 function initials(name: string) {
   return name.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
+}
+
+function formatAmount(amount: number): string {
+  if (amount >= 10000000) return `₹${(amount / 10000000).toFixed(1)}Cr`;
+  if (amount >= 100000)   return `₹${(amount / 100000).toFixed(1)}L`;
+  if (amount >= 1000)     return `₹${(amount / 1000).toFixed(1)}K`;
+  return `₹${amount.toLocaleString()}`;
+}
+
+const AVATAR_PALETTE = [
+  '#D4A843', '#22C55E', '#3B82F6', '#A855F7',
+  '#EF4444', '#F97316', '#06B6D4', '#EC4899',
+];
+
+function avatarColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
+  return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
 }
 
 interface BorrowerSummary {
@@ -29,6 +50,7 @@ interface BorrowerSummary {
 }
 
 export default function BorrowersScreen({ navigation }: any) {
+  const { theme: T } = useTheme();
   const [borrowers, setBorrowers] = useState<BorrowerSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -40,23 +62,16 @@ export default function BorrowersScreen({ navigation }: any) {
         const user = await getCurrentUser();
         if (!user) { setLoading(false); return; }
 
-        // Load only this user's loans
         const { data: loans } = await supabase
-          .from('loans')
-          .select('*')
-          .eq('user_id', user.id)
+          .from('loans').select('*').eq('user_id', user.id)
           .order('created_at', { ascending: false });
 
-        // Load only this user's payments
         const { data: payments } = await supabase
-          .from('payments')
-          .select('*')
-          .eq('user_id', user.id);
+          .from('payments').select('*').eq('user_id', user.id);
 
         const loanList = loans || [];
         const paymentList = payments || [];
 
-        // Group loans by borrower name
         const map: Record<string, BorrowerSummary> = {};
         for (const loan of loanList) {
           const key = loan.borrower_name.trim().toLowerCase();
@@ -80,7 +95,6 @@ export default function BorrowersScreen({ navigation }: any) {
             map[key].totalPrincipal += loan.principal;
             map[key].totalMonthly += calcMonthly(loan);
           }
-          // Sum collected payments for this loan
           const loanPayments = paymentList.filter((p: any) => p.loan_id === loan.id);
           map[key].totalCollected += loanPayments.reduce((s: number, p: any) => s + p.amount, 0);
         }
@@ -100,177 +114,254 @@ export default function BorrowersScreen({ navigation }: any) {
     return !q || b.name.toLowerCase().includes(q) || b.phone.includes(q);
   });
 
-  const totalBorrowers = borrowers.length;
-  const totalActive = borrowers.reduce((s, b) => s + b.activeLoans, 0);
-  const totalLent = borrowers.reduce((s, b) => s + b.totalPrincipal, 0);
+  const totalActive   = borrowers.reduce((s, b) => s + b.activeLoans, 0);
+  const totalLent     = borrowers.reduce((s, b) => s + b.totalPrincipal, 0);
+  const totalMonthly  = borrowers.reduce((s, b) => s + b.totalMonthly, 0);
+
+  const handleBorrowerPress = (b: BorrowerSummary) => {
+    if (b.loans.length === 1) {
+      navigation.navigate('LoanDetail', { loan: b.loans[0] });
+    }
+  };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Borrowers</Text>
-        <Text style={styles.headerSub}>{totalBorrowers} people</Text>
-      </View>
+    <SafeAreaView style={s.safe}>
+      <TabScreenWrapper intense>
+        <HeaderBar title="Borrowers" initials="?" />
 
-      {/* Summary cards */}
-      <View style={styles.summaryRow}>
-        <View style={styles.summaryCard}>
-          <Text style={styles.summaryValue}>{totalBorrowers}</Text>
-          <Text style={styles.summaryLabel}>Total</Text>
-        </View>
-        <View style={styles.summaryCard}>
-          <Text style={[styles.summaryValue, { color: COLORS.green }]}>{totalActive}</Text>
-          <Text style={styles.summaryLabel}>Active Loans</Text>
-        </View>
-        <View style={[styles.summaryCard, { borderColor: COLORS.gold + '40' }]}>
-          <Text style={[styles.summaryValue, { color: COLORS.gold }]}>₹{totalLent.toLocaleString()}</Text>
-          <Text style={styles.summaryLabel}>Total Lent</Text>
-        </View>
-      </View>
-
-      {/* Search */}
-      <View style={styles.searchBar}>
-        <Text style={styles.searchIcon}>🔍</Text>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search borrowers..."
-          placeholderTextColor={COLORS.muted}
-          value={search}
-          onChangeText={setSearch}
-        />
-        {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch('')}>
-            <Text style={styles.searchClear}>✕</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {loading ? (
-        <View style={styles.center}><ActivityIndicator color={COLORS.gold} size="large" /></View>
-      ) : (
-        <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-          {filtered.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyIcon}>{search ? '🔍' : '👥'}</Text>
-              <Text style={styles.emptyTitle}>{search ? `No results for "${search}"` : 'No borrowers yet'}</Text>
-              <Text style={styles.emptyDesc}>
-                {search ? 'Try a different name or phone' : 'Borrowers appear here once you add loans'}
-              </Text>
-            </View>
-          ) : (
-            filtered.map((b, i) => (
-              <View key={i} style={styles.borrowerCard}>
-                {/* Top row */}
-                <View style={styles.borrowerTop}>
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{initials(b.name)}</Text>
-                  </View>
-                  <View style={styles.borrowerInfo}>
-                    <Text style={styles.borrowerName}>{b.name}</Text>
-                    {b.phone ? <Text style={styles.borrowerPhone}>{b.phone}</Text> : null}
-                  </View>
-                  <View style={styles.badgeCol}>
-                    {b.activeLoans > 0 && (
-                      <View style={styles.activeBadge}>
-                        <Text style={styles.activeBadgeText}>{b.activeLoans} Active</Text>
-                      </View>
-                    )}
-                    {b.closedLoans > 0 && (
-                      <View style={styles.closedBadge}>
-                        <Text style={styles.closedBadgeText}>{b.closedLoans} Closed</Text>
-                      </View>
-                    )}
-                  </View>
-                </View>
-
-                {/* Stats row */}
-                {b.activeLoans > 0 && (
-                  <View style={styles.statsRow}>
-                    <View style={styles.stat}>
-                      <Text style={styles.statLabel}>Principal</Text>
-                      <Text style={styles.statValue}>₹{b.totalPrincipal.toLocaleString()}</Text>
-                    </View>
-                    <View style={styles.statDivider} />
-                    <View style={styles.stat}>
-                      <Text style={styles.statLabel}>Per Month</Text>
-                      <Text style={[styles.statValue, { color: COLORS.gold }]}>₹{b.totalMonthly.toLocaleString()}</Text>
-                    </View>
-                    <View style={styles.statDivider} />
-                    <View style={styles.stat}>
-                      <Text style={styles.statLabel}>Collected</Text>
-                      <Text style={[styles.statValue, { color: COLORS.green }]}>₹{b.totalCollected.toLocaleString()}</Text>
-                    </View>
-                  </View>
-                )}
-
-                {/* Loans list */}
-                <View style={styles.loansPreview}>
-                  {b.loans.slice(0, 3).map((loan, j) => (
-                    <TouchableOpacity
-                      key={j}
-                      style={styles.loanChip}
-                      onPress={() => navigation.navigate('LoanDetail', { loan })}
-                    >
-                      <View style={[styles.loanChipDot, { backgroundColor: loan.status === 'closed' ? COLORS.muted : COLORS.green }]} />
-                      <Text style={styles.loanChipText}>
-                        ₹{loan.principal?.toLocaleString()} @ {loan.interest_rate}%
-                      </Text>
-                      <Text style={styles.loanChipArrow}>›</Text>
-                    </TouchableOpacity>
-                  ))}
-                  {b.loans.length > 3 && (
-                    <Text style={styles.moreLoans}>+{b.loans.length - 3} more loans</Text>
-                  )}
+        {loading ? (
+          <View style={s.center}>
+            <ActivityIndicator color={T.gold} size="large" />
+          </View>
+        ) : (
+          <ScrollView
+            style={s.container}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={s.scrollContent}
+          >
+            {/* Summary card */}
+            <View style={[s.summaryCard, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
+              <View style={s.summaryCardHeader}>
+                <Text style={[s.summaryCardLabel, { color: T.textMuted }]}>Portfolio Overview</Text>
+                <View style={[s.borrowerCountPill, { backgroundColor: T.gold + '22', borderColor: T.gold + '44' }]}>
+                  <Text style={[s.borrowerCountText, { color: T.gold }]}>
+                    {borrowers.length} borrower{borrowers.length !== 1 ? 's' : ''}
+                  </Text>
                 </View>
               </View>
-            ))
-          )}
-          <View style={{ height: 40 }} />
-        </ScrollView>
-      )}
+              <Text style={[s.summaryBigValue, { color: T.text }]}>{formatAmount(totalLent)}</Text>
+              <Text style={[s.summaryGrowth, { color: T.green }]}>+{formatAmount(totalMonthly)} expected / month</Text>
+              <View style={[s.summaryStatsRow, { backgroundColor: 'rgba(0,0,0,0.25)' }]}>
+                <View style={s.summaryStat}>
+                  <Text style={[s.summaryStatValue, { color: T.text }]}>{totalActive}</Text>
+                  <Text style={[s.summaryStatLabel, { color: T.textMuted }]}>Active Loans</Text>
+                </View>
+                <View style={[s.summaryStatDivider, { backgroundColor: T.divider }]} />
+                <View style={s.summaryStat}>
+                  <Text style={[s.summaryStatValue, { color: T.text }]}>{borrowers.length}</Text>
+                  <Text style={[s.summaryStatLabel, { color: T.textMuted }]}>Borrowers</Text>
+                </View>
+                <View style={[s.summaryStatDivider, { backgroundColor: T.divider }]} />
+                <View style={s.summaryStat}>
+                  <Text style={[s.summaryStatValue, { color: T.gold }]}>{formatAmount(totalMonthly)}</Text>
+                  <Text style={[s.summaryStatLabel, { color: T.textMuted }]}>Per Month</Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Quick access circles */}
+            {borrowers.length > 0 && (
+              <View style={s.section}>
+                <View style={s.sectionHeader}>
+                  <Text style={[s.sectionTitle, { color: T.text }]}>Quick Access</Text>
+                </View>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={s.quickScroll}
+                >
+                  {borrowers.slice(0, 8).map((b, i) => {
+                    const color = avatarColor(b.name);
+                    return (
+                      <TouchableOpacity key={i} style={s.quickItem} onPress={() => handleBorrowerPress(b)}>
+                        <View style={[s.quickCircle, { backgroundColor: color + '22', borderColor: color + '55' }]}>
+                          <Text style={[s.quickCircleText, { color }]}>{initials(b.name)}</Text>
+                        </View>
+                        <Text style={[s.quickLabel, { color: T.textMuted }]} numberOfLines={1}>
+                          {b.name.split(' ')[0]}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+
+            {/* Search */}
+            <View style={[s.searchBar, { backgroundColor: 'rgba(0,0,0,0.30)', borderColor: 'rgba(255,255,255,0.09)' }]}>
+              <Text style={s.searchIcon}>🔍</Text>
+              <TextInput
+                style={[s.searchInput, { color: T.text }]}
+                placeholder="Search borrowers..."
+                placeholderTextColor={T.textMuted}
+                value={search}
+                onChangeText={setSearch}
+              />
+              {search.length > 0 && (
+                <TouchableOpacity onPress={() => setSearch('')}>
+                  <Text style={[s.searchClear, { color: T.textMuted }]}>✕</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {/* Tab bar */}
+            <View style={[s.tabBar, { borderBottomColor: T.cardBorder }]}>
+              <View style={s.tabItem}>
+                <View style={s.tabLabelRow}>
+                  <Text style={[s.tabLabelActive, { color: T.text }]}>All</Text>
+                  <View style={[s.tabBadgeActive, { backgroundColor: T.gold }]}>
+                    <Text style={s.tabBadgeTextActive}>{filtered.length}</Text>
+                  </View>
+                </View>
+                <View style={[s.tabUnderline, { backgroundColor: T.gold }]} />
+              </View>
+              {totalActive > 0 && (
+                <View style={[s.tabItem, { marginLeft: 24 }]}>
+                  <View style={s.tabLabelRow}>
+                    <Text style={[s.tabLabel, { color: T.textMuted }]}>Active</Text>
+                    <View style={[s.tabBadge, { backgroundColor: T.card, borderColor: T.cardBorder }]}>
+                      <Text style={[s.tabBadgeText, { color: T.textMuted }]}>{totalActive}</Text>
+                    </View>
+                  </View>
+                </View>
+              )}
+            </View>
+
+            {/* Borrower list */}
+            {filtered.length === 0 ? (
+              <View style={s.emptyState}>
+                <Text style={s.emptyIcon}>{search ? '🔍' : '👥'}</Text>
+                <Text style={[s.emptyTitle, { color: T.text }]}>
+                  {search ? `No results for "${search}"` : 'No borrowers yet'}
+                </Text>
+                <Text style={[s.emptyDesc, { color: T.textMuted }]}>
+                  {search ? 'Try a different name or phone' : 'Borrowers appear once you add loans'}
+                </Text>
+              </View>
+            ) : (
+              <View style={[s.listSection, { backgroundColor: 'rgba(0,0,0,0.30)', borderColor: 'rgba(255,255,255,0.09)' }]}>
+                {filtered.map((b, i) => {
+                  const color = avatarColor(b.name);
+                  const isLast = i === filtered.length - 1;
+                  return (
+                    <TouchableOpacity
+                      key={i}
+                      style={[s.borrowerRow, isLast && s.borrowerRowLast, { borderBottomColor: T.divider }]}
+                      onPress={() => handleBorrowerPress(b)}
+                      activeOpacity={0.7}
+                    >
+                      <View style={[s.avatar, { backgroundColor: color + '22', borderColor: color + '44' }]}>
+                        <Text style={[s.avatarText, { color }]}>{initials(b.name)}</Text>
+                      </View>
+                      <View style={s.borrowerInfo}>
+                        <Text style={[s.borrowerName, { color: T.text }]} numberOfLines={1}>{b.name}</Text>
+                        <Text style={[s.borrowerSub, { color: T.textMuted }]} numberOfLines={1}>
+                          {b.phone || (b.activeLoans > 0 ? `${formatAmount(b.totalPrincipal)} lent` : 'No active loans')}
+                        </Text>
+                      </View>
+                      <View style={s.borrowerRight}>
+                        {b.totalMonthly > 0 && (
+                          <Text style={[s.borrowerAmount, { color: T.gold }]}>{formatAmount(b.totalMonthly)}/mo</Text>
+                        )}
+                        <View style={s.badgeRow}>
+                          {b.activeLoans > 0 && (
+                            <View style={[s.activeBadge, { backgroundColor: T.green + '18', borderColor: T.green + '44' }]}>
+                              <Text style={[s.activeBadgeText, { color: T.green }]}>{b.activeLoans} active</Text>
+                            </View>
+                          )}
+                          {b.closedLoans > 0 && b.activeLoans === 0 && (
+                            <View style={[s.closedBadge, { backgroundColor: T.iconBtnBg }]}>
+                              <Text style={[s.closedBadgeText, { color: T.textMuted }]}>Closed</Text>
+                            </View>
+                          )}
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+
+            <View style={{ height: 20 }} />
+          </ScrollView>
+        )}
+      </TabScreenWrapper>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: COLORS.bg },
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: 'transparent' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  header: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8 },
-  headerTitle: { color: COLORS.white, fontSize: 24, fontWeight: '800' },
-  headerSub: { color: COLORS.muted, fontSize: 13, marginTop: 2 },
-  summaryRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginBottom: 14 },
-  summaryCard: { flex: 1, backgroundColor: COLORS.card, borderRadius: 12, padding: 12, alignItems: 'center', borderWidth: 1, borderColor: COLORS.cardBorder },
-  summaryValue: { color: COLORS.white, fontSize: 18, fontWeight: '800', marginBottom: 4 },
-  summaryLabel: { color: COLORS.muted, fontSize: 10, fontWeight: '600' },
-  searchBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.card, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, marginHorizontal: 16, marginBottom: 14, borderWidth: 1, borderColor: COLORS.cardBorder, gap: 10 },
+  container: { flex: 1, backgroundColor: 'transparent' },
+  scrollContent: { paddingHorizontal: 16, paddingBottom: 20 },
+
+  summaryCard: { borderRadius: 22, padding: 20, marginBottom: 22, borderWidth: 1 },
+  summaryCardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  summaryCardLabel: { fontSize: 12, fontWeight: '600', letterSpacing: 0.5 },
+  borrowerCountPill: { borderRadius: 20, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 1 },
+  borrowerCountText: { fontSize: 11, fontWeight: '700' },
+  summaryBigValue: { fontSize: 36, fontWeight: '800', letterSpacing: -1, marginBottom: 6 },
+  summaryGrowth: { fontSize: 13, fontWeight: '600', marginBottom: 18 },
+  summaryStatsRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, padding: 14 },
+  summaryStat: { flex: 1, alignItems: 'center' },
+  summaryStatValue: { fontSize: 18, fontWeight: '800', marginBottom: 4 },
+  summaryStatLabel: { fontSize: 10, fontWeight: '600' },
+  summaryStatDivider: { width: 1, height: 32 },
+
+  section: { marginBottom: 18 },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  sectionTitle: { fontSize: 17, fontWeight: '700' },
+  quickScroll: { gap: 14, paddingRight: 4 },
+  quickItem: { alignItems: 'center', gap: 6, width: 54 },
+  quickCircle: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5 },
+  quickCircleText: { fontSize: 17, fontWeight: '800' },
+  quickLabel: { fontSize: 10, fontWeight: '500', textAlign: 'center' },
+
+  searchBar: { flexDirection: 'row', alignItems: 'center', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 12, borderWidth: 1, gap: 10 },
   searchIcon: { fontSize: 16 },
-  searchInput: { flex: 1, color: COLORS.white, fontSize: 14 },
-  searchClear: { color: COLORS.muted, fontSize: 16, paddingHorizontal: 4 },
-  container: { flex: 1, paddingHorizontal: 16 },
+  searchInput: { flex: 1, fontSize: 14 },
+  searchClear: { fontSize: 16, paddingHorizontal: 4 },
+
+  tabBar: { flexDirection: 'row', marginBottom: 16, borderBottomWidth: 1, paddingBottom: 0 },
+  tabItem: { paddingBottom: 12, position: 'relative' },
+  tabLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tabLabel: { fontSize: 15, fontWeight: '600' },
+  tabLabelActive: { fontSize: 15, fontWeight: '700' },
+  tabBadge: { borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2, borderWidth: 1 },
+  tabBadgeActive: { borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2 },
+  tabBadgeText: { fontSize: 11, fontWeight: '700' },
+  tabBadgeTextActive: { color: '#000', fontSize: 11, fontWeight: '700' },
+  tabUnderline: { position: 'absolute', bottom: -1, left: 0, right: 0, height: 2.5, borderRadius: 2, zIndex: 1 },
+
+  listSection: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
+  borrowerRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, gap: 12, borderBottomWidth: 1 },
+  borrowerRowLast: { borderBottomWidth: 0 },
+  avatar: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, flexShrink: 0 },
+  avatarText: { fontSize: 16, fontWeight: '800' },
+  borrowerInfo: { flex: 1, minWidth: 0 },
+  borrowerName: { fontSize: 15, fontWeight: '700', marginBottom: 3 },
+  borrowerSub: { fontSize: 12 },
+  borrowerRight: { alignItems: 'flex-end', gap: 5, flexShrink: 0 },
+  borrowerAmount: { fontSize: 13, fontWeight: '700' },
+  badgeRow: { flexDirection: 'row', gap: 4 },
+  activeBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, borderWidth: 1 },
+  activeBadgeText: { fontSize: 10, fontWeight: '700' },
+  closedBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  closedBadgeText: { fontSize: 10, fontWeight: '700' },
+
   emptyState: { alignItems: 'center', paddingVertical: 60, gap: 10 },
   emptyIcon: { fontSize: 52 },
-  emptyTitle: { color: COLORS.white, fontSize: 18, fontWeight: '700' },
-  emptyDesc: { color: COLORS.muted, fontSize: 13, textAlign: 'center', lineHeight: 20 },
-  borrowerCard: { backgroundColor: COLORS.card, borderRadius: 16, padding: 16, marginBottom: 12, borderWidth: 1, borderColor: COLORS.cardBorder },
-  borrowerTop: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
-  avatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: COLORS.gold, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: '#000', fontWeight: '800', fontSize: 16 },
-  borrowerInfo: { flex: 1 },
-  borrowerName: { color: COLORS.white, fontSize: 16, fontWeight: '700' },
-  borrowerPhone: { color: COLORS.muted, fontSize: 12, marginTop: 2 },
-  badgeCol: { gap: 4, alignItems: 'flex-end' },
-  activeBadge: { backgroundColor: COLORS.greenBg, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
-  activeBadgeText: { color: COLORS.green, fontSize: 10, fontWeight: '700' },
-  closedBadge: { backgroundColor: '#1A1A1A', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
-  closedBadgeText: { color: COLORS.muted, fontSize: 10, fontWeight: '700' },
-  statsRow: { flexDirection: 'row', backgroundColor: '#0D0D0D', borderRadius: 10, padding: 10, marginBottom: 12 },
-  stat: { flex: 1, alignItems: 'center' },
-  statLabel: { color: COLORS.muted, fontSize: 10, marginBottom: 4 },
-  statValue: { color: COLORS.white, fontSize: 13, fontWeight: '700' },
-  statDivider: { width: 1, height: 28, backgroundColor: COLORS.cardBorder },
-  loansPreview: { gap: 6 },
-  loanChip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0D0D0D', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, gap: 8 },
-  loanChipDot: { width: 6, height: 6, borderRadius: 3 },
-  loanChipText: { flex: 1, color: COLORS.white, fontSize: 13 },
-  loanChipArrow: { color: COLORS.muted, fontSize: 16 },
-  moreLoans: { color: COLORS.muted, fontSize: 12, textAlign: 'center', paddingVertical: 4 },
+  emptyTitle: { fontSize: 18, fontWeight: '700' },
+  emptyDesc: { fontSize: 13, textAlign: 'center', lineHeight: 20 },
 });

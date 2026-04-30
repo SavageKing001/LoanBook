@@ -13,7 +13,7 @@ const RAZORPAY_KEY_ID = 'rzp_test_XXXXXXXXXXXXXXXX';
 // Razorpay plan IDs — create these in Razorpay dashboard
 // Monthly: ₹99/mo, Annual: ₹699/yr
 const PLANS = {
-  monthly: { id: 'plan_monthly_loanbook', price: 99, label: 'Monthly', period: 'month', saving: null },
+  monthly: { id: 'plan_monthly_loanbook', price: 200, label: 'Monthly', period: 'month', saving: null },
   annual: { id: 'plan_annual_loanbook', price: 699, label: 'Annual', period: 'year', saving: 'Save ₹489!' },
 };
 
