@@ -92,6 +92,8 @@ export default function LoanDetailScreen({ route, navigation }: any) {
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [pendingPaymentMonth, setPendingPaymentMonth] = useState<string | null>(null);
+  const [nextInstallment, setNextInstallment] = useState<any | null>(null);
+  const [scheduleAllPaid, setScheduleAllPaid] = useState(false);
 
   useFocusEffect(useCallback(() => {
     loadData();
@@ -116,6 +118,23 @@ export default function LoanDetailScreen({ route, navigation }: any) {
         .eq('loan_id', loan.id)
         .eq('user_id', user.id);
       setPaidMonths((payments || []).map((p: any) => p.note));
+
+      // Load next due installment from payment_schedule
+      const { data: schedData } = await supabase
+        .from('payment_schedule')
+        .select('*')
+        .eq('loan_id', loan.id)
+        .eq('user_id', user.id)
+        .order('due_date');
+      const sched = schedData || [];
+      if (sched.length > 0) {
+        const next = sched.find((s: any) => s.status === 'pending' || s.status === 'overdue' || s.status === 'partial');
+        setNextInstallment(next || null);
+        setScheduleAllPaid(!next);
+      } else {
+        setNextInstallment(null);
+        setScheduleAllPaid(false);
+      }
     } catch (e) {
       console.error(e);
     } finally {
@@ -254,6 +273,9 @@ export default function LoanDetailScreen({ route, navigation }: any) {
               <Text style={styles.menuItemText}>✅ Mark as Finished</Text>
             </TouchableOpacity>
           )}
+          <TouchableOpacity style={styles.menuItem} onPress={() => { setShowMenu(false); navigation.navigate('PaymentSchedule', { loanId: loan.id, borrowerName: loan.borrower_name }); }}>
+            <Text style={styles.menuItemText}>📅 View Schedule</Text>
+          </TouchableOpacity>
           <TouchableOpacity style={styles.menuItem} onPress={() => { setShowMenu(false); navigation.navigate('PaymentHistory', { loanId: loan.id, borrowerName: loan.borrower_name }); }}>
             <Text style={styles.menuItemText}>📋 Payment History</Text>
           </TouchableOpacity>
@@ -405,6 +427,33 @@ export default function LoanDetailScreen({ route, navigation }: any) {
                 );
               })}
             </View>
+
+            {/* Next due / all paid pill */}
+            {nextInstallment ? (
+              <View style={[
+                styles.nextDuePill,
+                nextInstallment.status === 'overdue' && styles.nextDuePillOverdue,
+              ]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.nextDueLabel}>Next due</Text>
+                  <Text style={styles.nextDueDate}>
+                    {new Date(nextInstallment.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                  </Text>
+                </View>
+                <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                  <Text style={styles.nextDueAmount}>₹{Number(nextInstallment.expected_amount).toLocaleString()}</Text>
+                  {nextInstallment.status === 'overdue' && (
+                    <View style={styles.overdueBadge}>
+                      <Text style={styles.overdueBadgeText}>Overdue</Text>
+                    </View>
+                  )}
+                </View>
+              </View>
+            ) : scheduleAllPaid ? (
+              <View style={styles.allPaidPill}>
+                <Text style={styles.allPaidText}>✓ All installments paid</Text>
+              </View>
+            ) : null}
           </>
         )}
 
@@ -509,4 +558,25 @@ const styles = StyleSheet.create({
   notesCard: { backgroundColor: COLORS.card, borderRadius: 14, padding: 16, borderWidth: 1, borderColor: COLORS.cardBorder, marginBottom: 12 },
   notesLabel: { color: COLORS.muted, fontSize: 11, marginBottom: 6 },
   notesText: { color: COLORS.white, fontSize: 14, lineHeight: 22 },
+
+  nextDuePill: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: COLORS.card, borderRadius: 14, padding: 14,
+    borderWidth: 1, borderColor: COLORS.gold + '50', marginBottom: 12,
+  },
+  nextDuePillOverdue: { borderColor: COLORS.red + '60', backgroundColor: COLORS.redBg },
+  nextDueLabel: { color: COLORS.muted, fontSize: 10, marginBottom: 3 },
+  nextDueDate: { color: COLORS.white, fontSize: 14, fontWeight: '700' },
+  nextDueAmount: { color: COLORS.gold, fontSize: 16, fontWeight: '800' },
+  overdueBadge: {
+    backgroundColor: COLORS.redBg, borderRadius: 6, borderWidth: 1,
+    borderColor: COLORS.red + '60', paddingHorizontal: 8, paddingVertical: 2,
+  },
+  overdueBadgeText: { color: COLORS.red, fontSize: 11, fontWeight: '700' },
+  allPaidPill: {
+    backgroundColor: COLORS.greenBg, borderRadius: 14, padding: 14,
+    borderWidth: 1, borderColor: COLORS.green + '40', alignItems: 'center',
+    marginBottom: 12,
+  },
+  allPaidText: { color: COLORS.green, fontSize: 14, fontWeight: '700' },
 });

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
 import { getCurrentUser } from '../hooks/useCurrentUser';
+import { saveSchedule } from '../utils/scheduleUtils';
 import type { AppStackNav, AppStackRoute } from '../types/navigation';
 
 const DURATION_UNITS = ['Days', 'Months', 'Years'];
@@ -87,6 +88,18 @@ export default function EditLoanScreen({ navigation, route }: Props) {
         .eq('user_id', user.id);
 
       if (error) throw error;
+      await saveSchedule({
+        id: loan.id,
+        user_id: user.id,
+        loan_type: loan.loan_type,
+        start_date: loan.start_date,
+        principal: parseFloat(principal),
+        interest_rate: parseFloat(interestRate),
+        interest_type: interestType.toLowerCase(),
+        rate_frequency: frequency.toLowerCase(),
+        repayment_type: repayment,
+        duration: duration || null,
+      });
       // Go back — LoanDetailScreen will reload fresh data via useFocusEffect
       navigation.goBack();
     } catch (e) {

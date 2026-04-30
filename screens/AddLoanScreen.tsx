@@ -6,6 +6,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
+import { saveSchedule } from '../utils/scheduleUtils';
 import { useFreemium, FREE_LOAN_LIMIT } from '../hooks/useFreemium';
 import { getCurrentUser } from '../hooks/useCurrentUser';
 import UpgradeModal from '../components/UpgradeModal';
@@ -135,8 +136,10 @@ export default function AddLoanScreen({ navigation }: any) {
         };
       }
 
-      const { error: err } = await supabase.from('loans').insert([insertData]);
+      const { data: inserted, error: err } = await supabase.from('loans').insert([insertData]).select();
       if (err) throw err;
+      const newLoan = inserted?.[0];
+      if (newLoan) await saveSchedule(newLoan);
       navigation.goBack();
     } catch (e: any) {
       setError(e.message);

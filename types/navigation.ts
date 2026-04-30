@@ -22,6 +22,7 @@ export type AppStackParamList = {
   LoanDetail: { loan: any };
   EditLoan: { loan: any };
   PaymentHistory: { loanId: string; borrowerName: string };
+  PaymentSchedule: { loanId: string; borrowerName: string };
 };
 
 export type RootStackNav<T extends keyof RootStackParamList> = StackNavigationProp<RootStackParamList, T>;

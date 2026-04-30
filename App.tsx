@@ -30,6 +30,7 @@ import EditLoanScreen from './screens/EditLoanScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import ReportsScreen from './screens/ReportsScreen';
 import PaymentHistoryScreen from './screens/PaymentHistoryScreen';
+import PaymentScheduleScreen from './screens/PaymentScheduleScreen';
 import ResetPasswordScreen from './screens/ResetPasswordScreen';
 
 const { width: W, height: H } = Dimensions.get('screen');
@@ -143,7 +144,8 @@ function AppNavigator() {
       <AppStack.Screen name="AddLoan"        component={AddLoanScreen} />
       <AppStack.Screen name="LoanDetail"     component={LoanDetailScreen} />
       <AppStack.Screen name="EditLoan"       component={EditLoanScreen} />
-      <AppStack.Screen name="PaymentHistory" component={PaymentHistoryScreen} />
+      <AppStack.Screen name="PaymentHistory"  component={PaymentHistoryScreen} />
+      <AppStack.Screen name="PaymentSchedule" component={PaymentScheduleScreen} />
     </AppStack.Navigator>
   );
 }
