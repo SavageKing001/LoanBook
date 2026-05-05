@@ -10,6 +10,7 @@ const GOLD = '#D4A843';
 const TAB_ICONS: Record<string, string> = {
   HomeTab:      '⌂',
   BorrowersTab: '◎',
+  CalendarTab:  '◫',
   ReportsTab:   '▦',
   SettingsTab:  '•••',
 };
@@ -17,6 +18,7 @@ const TAB_ICONS: Record<string, string> = {
 const TAB_LABELS: Record<string, string> = {
   HomeTab:      'Home',
   BorrowersTab: 'Borrowers',
+  CalendarTab:  'Calendar',
   ReportsTab:   'Reports',
   SettingsTab:  'More',
 };

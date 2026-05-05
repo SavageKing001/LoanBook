@@ -33,6 +33,7 @@ import SettingsScreen from './screens/SettingsScreen';
 import ReportsScreen from './screens/ReportsScreen';
 import PaymentHistoryScreen from './screens/PaymentHistoryScreen';
 import PaymentScheduleScreen from './screens/PaymentScheduleScreen';
+import CalendarScreen from './screens/CalendarScreen';
 import ResetPasswordScreen from './screens/ResetPasswordScreen';
 import { syncOverdueStatuses } from './utils/scheduleUtils';
 import * as Notifications from 'expo-notifications';
@@ -156,6 +157,7 @@ function TabNavigator() {
       <Tab.Screen name="HomeTab"      component={DashboardScreen} options={{ tabBarLabel: 'Home' }} />
       <Tab.Screen name="BorrowersTab" component={BorrowersScreen} options={{ tabBarLabel: 'Borrowers' }} />
       <Tab.Screen name="AddLoanTab"   component={EmptyScreen}     options={{ tabBarLabel: '' }} />
+      <Tab.Screen name="CalendarTab"  component={CalendarScreen}  options={{ tabBarLabel: 'Calendar' }} />
       <Tab.Screen name="ReportsTab"   component={ReportsScreen}   options={{ tabBarLabel: 'Reports' }} />
       <Tab.Screen name="SettingsTab"  component={SettingsScreen}  options={{ tabBarLabel: 'More' }} />
     </Tab.Navigator>

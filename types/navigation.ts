@@ -12,6 +12,7 @@ export type TabsParamList = {
   HomeTab: undefined;
   BorrowersTab: undefined;
   AddLoanTab: undefined;
+  CalendarTab: undefined;
   ReportsTab: undefined;
   SettingsTab: undefined;
 };
