@@ -94,6 +94,11 @@ export default function LoanDetailScreen({ route, navigation }: any) {
   const [pendingPaymentMonth, setPendingPaymentMonth] = useState<string | null>(null);
   const [nextInstallment, setNextInstallment] = useState<any | null>(null);
   const [scheduleAllPaid, setScheduleAllPaid] = useState(false);
+  const [overdueInfo, setOverdueInfo] = useState<{
+    isOverdue: boolean; isDueSoon: boolean;
+    daysOverdue: number; daysToDue: number;
+    overdueAmount: number; dueSoonAmount: number;
+  } | null>(null);
 
   useFocusEffect(useCallback(() => {
     loadData();
@@ -131,9 +136,44 @@ export default function LoanDetailScreen({ route, navigation }: any) {
         const next = sched.find((s: any) => s.status === 'pending' || s.status === 'overdue' || s.status === 'partial');
         setNextInstallment(next || null);
         setScheduleAllPaid(!next);
+
+        const todayMs = new Date().setHours(0, 0, 0, 0);
+        const overdueRows = sched
+          .filter((s: any) => {
+            const d = new Date(s.due_date); d.setHours(0, 0, 0, 0);
+            return d.getTime() < todayMs && (s.status === 'pending' || s.status === 'partial' || s.status === 'overdue');
+          })
+          .sort((a: any, b: any) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime());
+
+        if (overdueRows.length > 0) {
+          const earlyMs = new Date(overdueRows[0].due_date).setHours(0, 0, 0, 0);
+          setOverdueInfo({
+            isOverdue: true, isDueSoon: false,
+            daysOverdue: Math.floor((todayMs - earlyMs) / 86400000),
+            daysToDue: 0,
+            overdueAmount: overdueRows.reduce((s: number, r: any) => s + Number(r.expected_amount || 0), 0),
+            dueSoonAmount: 0,
+          });
+        } else {
+          const np = sched.find((s: any) => {
+            const d = new Date(s.due_date); d.setHours(0, 0, 0, 0);
+            return d.getTime() >= todayMs && s.status === 'pending';
+          });
+          if (np) {
+            const daysToDue = Math.floor((new Date(np.due_date).setHours(0, 0, 0, 0) - todayMs) / 86400000);
+            if (daysToDue <= 7) {
+              setOverdueInfo({ isOverdue: false, isDueSoon: true, daysOverdue: 0, daysToDue, overdueAmount: 0, dueSoonAmount: Number(np.expected_amount || 0) });
+            } else {
+              setOverdueInfo(null);
+            }
+          } else {
+            setOverdueInfo(null);
+          }
+        }
       } else {
         setNextInstallment(null);
         setScheduleAllPaid(false);
+        setOverdueInfo(null);
       }
     } catch (e) {
       console.error(e);
@@ -356,6 +396,20 @@ export default function LoanDetailScreen({ route, navigation }: any) {
         {/* Monthly tracker */}
         {loan.status !== 'closed' && (
           <>
+            {overdueInfo?.isOverdue && (
+              <View style={styles.alertBannerRed}>
+                <Text style={styles.alertBannerRedText}>
+                  ⚠️  {overdueInfo.daysOverdue} day{overdueInfo.daysOverdue !== 1 ? 's' : ''} overdue — ₹{overdueInfo.overdueAmount.toLocaleString()} pending
+                </Text>
+              </View>
+            )}
+            {overdueInfo?.isDueSoon && (
+              <View style={styles.alertBannerYellow}>
+                <Text style={styles.alertBannerYellowText}>
+                  📅  Due in {overdueInfo.daysToDue} day{overdueInfo.daysToDue !== 1 ? 's' : ''} — ₹{overdueInfo.dueSoonAmount.toLocaleString()}
+                </Text>
+              </View>
+            )}
             <Text style={styles.sectionTitle}>Monthly Interest Tracker</Text>
             <View style={styles.monthsGrid}>
               {months.map((month, i) => {
@@ -558,6 +612,19 @@ const styles = StyleSheet.create({
   notesCard: { backgroundColor: COLORS.card, borderRadius: 14, padding: 16, borderWidth: 1, borderColor: COLORS.cardBorder, marginBottom: 12 },
   notesLabel: { color: COLORS.muted, fontSize: 11, marginBottom: 6 },
   notesText: { color: COLORS.white, fontSize: 14, lineHeight: 22 },
+
+  alertBannerRed: {
+    backgroundColor: '#1C0000', borderRadius: 12, padding: 14,
+    borderWidth: 1, borderLeftWidth: 3, borderColor: '#EF444430', borderLeftColor: '#EF4444',
+    marginBottom: 12,
+  },
+  alertBannerRedText: { color: '#EF4444', fontSize: 13, fontWeight: '700' },
+  alertBannerYellow: {
+    backgroundColor: '#1C1400', borderRadius: 12, padding: 14,
+    borderWidth: 1, borderLeftWidth: 3, borderColor: '#EAB30830', borderLeftColor: '#EAB308',
+    marginBottom: 12,
+  },
+  alertBannerYellowText: { color: '#EAB308', fontSize: 13, fontWeight: '700' },
 
   nextDuePill: {
     flexDirection: 'row', alignItems: 'center',

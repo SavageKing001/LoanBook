@@ -1,0 +1,244 @@
+
+<style>
+  h2.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { padding: 0; }
+
+  .root { padding: 1rem 0 2rem; font-family: var(--font-sans); }
+
+  .filter-row {
+    display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 1.5rem;
+  }
+  .filter-btn {
+    font-size: 12px; padding: 5px 12px; border-radius: 20px;
+    border: 0.5px solid var(--color-border-secondary);
+    background: var(--color-background-secondary);
+    color: var(--color-text-secondary); cursor: pointer;
+    transition: all 0.15s;
+  }
+  .filter-btn.active {
+    background: var(--color-background-primary);
+    color: var(--color-text-primary);
+    border-color: var(--color-border-primary);
+    font-weight: 500;
+  }
+
+  .progress-bar {
+    width: 100%; height: 6px; background: var(--color-background-secondary);
+    border-radius: 4px; margin-bottom: 1.5rem; overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%; border-radius: 4px;
+    background: var(--color-text-success);
+    transition: width 0.4s ease;
+  }
+  .progress-label {
+    font-size: 12px; color: var(--color-text-secondary);
+    margin-bottom: 6px; display: flex; justify-content: space-between;
+  }
+
+  .section { margin-bottom: 1.5rem; }
+  .section-header {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 8px; padding-bottom: 6px;
+    border-bottom: 0.5px solid var(--color-border-tertiary);
+  }
+  .section-title { font-size: 13px; font-weight: 500; color: var(--color-text-secondary); }
+  .badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 20px; font-weight: 500;
+  }
+  .badge-high { background: #FCEBEB; color: #A32D2D; }
+  .badge-med  { background: #FAEEDA; color: #854F0B; }
+  .badge-low  { background: #EAF3DE; color: #3B6D11; }
+  .badge-done { background: var(--color-background-secondary); color: var(--color-text-secondary); }
+  @media (prefers-color-scheme: dark) {
+    .badge-high { background: #501313; color: #F09595; }
+    .badge-med  { background: #412402; color: #FAC775; }
+    .badge-low  { background: #173404; color: #C0DD97; }
+  }
+
+  .item {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 8px 10px; border-radius: var(--border-radius-md);
+    cursor: pointer; transition: background 0.1s;
+    border: 0.5px solid transparent;
+  }
+  .item:hover { background: var(--color-background-secondary); }
+  .item.checked { opacity: 0.55; }
+
+  .checkbox {
+    width: 18px; height: 18px; border-radius: 4px; flex-shrink: 0;
+    border: 1.5px solid var(--color-border-primary);
+    display: flex; align-items: center; justify-content: center;
+    margin-top: 1px; transition: all 0.15s;
+  }
+  .item.checked .checkbox {
+    background: var(--color-text-success);
+    border-color: var(--color-text-success);
+  }
+  .checkmark { display: none; width: 10px; height: 7px; }
+  .item.checked .checkmark { display: block; }
+  .checkmark path { stroke: white; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+
+  .item-body { flex: 1; min-width: 0; }
+  .item-title {
+    font-size: 14px; color: var(--color-text-primary);
+    line-height: 1.4;
+  }
+  .item.checked .item-title { text-decoration: line-through; color: var(--color-text-tertiary); }
+  .item-desc {
+    font-size: 12px; color: var(--color-text-secondary);
+    margin-top: 2px; line-height: 1.5;
+  }
+
+  .hidden { display: none; }
+</style>
+
+<div class="root">
+  <h2 class="sr-only">LoanBook future features checklist, organized by priority with interactive checkboxes</h2>
+
+  <div class="filter-row" id="filters">
+    <button class="filter-btn active" data-filter="all">All</button>
+    <button class="filter-btn" data-filter="high">High priority</button>
+    <button class="filter-btn" data-filter="medium">Medium priority</button>
+    <button class="filter-btn" data-filter="low">Low priority</button>
+    <button class="filter-btn" data-filter="done">Built</button>
+  </div>
+
+  <div class="progress-label">
+    <span id="prog-label">0 of 28 completed</span>
+    <span id="prog-pct">0%</span>
+  </div>
+  <div class="progress-bar"><div class="progress-fill" id="prog-fill" style="width:0%"></div></div>
+
+  <div id="list"></div>
+</div>
+
+<script>
+const data = [
+  {
+    section: "Already built", priority: "done", items: [
+      { title: "Onboarding & auth", desc: "Email/password login, signup, reset password via Supabase" },
+      { title: "Dashboard", desc: "Portfolio totals, collection tracker, recent loans, smart number formatting" },
+      { title: "Add Loan screen", desc: "Personal, rental, business types; multi-country phone; interest config" },
+      { title: "Loan Detail screen", desc: "Monthly checkbox tracker, WhatsApp reminder, edit/delete/close" },
+      { title: "Borrowers screen", desc: "Grouped by borrower, search, quick-access circles" },
+      { title: "Payment History screen", desc: "Add/delete payments with date & note" },
+      { title: "Reports screen", desc: "Monthly bar chart — expected vs collected" },
+      { title: "Settings screen", desc: "Theme toggle, notification prefs, logout, delete account" },
+      { title: "Custom FAB + wavy bottom nav", desc: "PhonePe-style floating action button, SVG wave tab bar" },
+      { title: "GitHub repo & README", desc: "Repo at SavageKing001/LoanBook with badges and setup docs" },
+    ]
+  },
+  {
+    section: "High priority", priority: "high", items: [
+      { title: "EMI / payment schedule builder", desc: "Auto-generate due dates per installment; show next due date on loan card" },
+      { title: "Overdue detection & alerts", desc: "Flag loans past due date; surface overdue count on Dashboard" },
+      { title: "Real push notifications", desc: "Wire up Expo Notifications for due-soon and overdue borrower alerts" },
+      { title: "Server-side Pro verification", desc: "Move Pro status from AsyncStorage to Supabase + Razorpay webhook to prevent spoofing" },
+      { title: "Razorpay live key", desc: "Replace hardcoded test key with production Razorpay credentials" },
+    ]
+  },
+  {
+    section: "Medium priority", priority: "medium", items: [
+      { title: "CSV / PDF export", desc: "Let lenders export full loan book or filtered view for accounting" },
+      { title: "Calendar view", desc: "Show due payments and collections on a monthly calendar grid" },
+      { title: "Receipt / document upload", desc: "Supabase Storage for agreement photos, signed docs, and receipts" },
+      { title: "Multi-currency support", desc: "USD, SGD, AED, GBP alongside INR with per-loan currency setting" },
+      { title: "Borrower blacklist / notes", desc: "Flag defaulters; add freeform notes per borrower profile" },
+      { title: "PWA version", desc: "React + Vite web app hosted on Vercel (e.g. loanbook.in)" },
+      { title: "Admin dashboard", desc: "Web page to view all users, loans, and subscription status" },
+      { title: "Landing page", desc: "Marketing site with download link, pricing, and Razorpay payment" },
+    ]
+  },
+  {
+    section: "Low priority", priority: "low", items: [
+      { title: "SMS reminders", desc: "Twilio or AWS SNS as fallback to WhatsApp for borrower alerts" },
+      { title: "Loan templates", desc: "Save common loan configurations (rate, type, duration) for quick reuse" },
+      { title: "Multi-language (i18n)", desc: "Hindi, Tamil, Telugu for India-first market" },
+      { title: "Team / family mode", desc: "Shared portfolio with role-based access (view-only vs full edit)" },
+      { title: "Google Play Store submission", desc: "$25 developer account, 512×512 icon, screenshots, store listing" },
+      { title: "Loan comparison tool", desc: "Side-by-side view of two loans or two borrowers" },
+      { title: "Interest accrual calculator", desc: "Real-time calculator for how much interest has accrued to date" },
+      { title: "Dark/light theme refinement", desc: "Audit all screens for contrast and legibility in both modes" },
+      { title: "Physical device testing", desc: "Verify wavy nav and FAB rendering on real Android hardware" },
+    ]
+  }
+];
+
+const TOTAL = data.reduce((s, sec) => s + sec.items.length, 0);
+const state = {};
+let currentFilter = "all";
+
+function slugify(t) { return t.toLowerCase().replace(/[^a-z0-9]/g, "_"); }
+
+data.forEach(sec => sec.items.forEach(item => { state[slugify(item.title)] = false; }));
+
+function updateProgress() {
+  const done = Object.values(state).filter(Boolean).length;
+  const pct = Math.round((done / TOTAL) * 100);
+  document.getElementById("prog-label").textContent = done + " of " + TOTAL + " completed";
+  document.getElementById("prog-pct").textContent = pct + "%";
+  document.getElementById("prog-fill").style.width = pct + "%";
+}
+
+function toggle(key) {
+  state[key] = !state[key];
+  const el = document.querySelector('[data-key="' + key + '"]');
+  if (el) el.classList.toggle("checked", state[key]);
+  updateProgress();
+}
+
+function render() {
+  const container = document.getElementById("list");
+  container.innerHTML = "";
+
+  data.forEach(sec => {
+    if (currentFilter !== "all" && currentFilter !== sec.priority) return;
+
+    const div = document.createElement("div");
+    div.className = "section";
+
+    const header = document.createElement("div");
+    header.className = "section-header";
+    const title = document.createElement("span");
+    title.className = "section-title";
+    title.textContent = sec.section;
+    const badge = document.createElement("span");
+    badge.className = "badge badge-" + sec.priority;
+    badge.textContent = sec.items.length + " items";
+    header.appendChild(title);
+    header.appendChild(badge);
+    div.appendChild(header);
+
+    sec.items.forEach(item => {
+      const key = slugify(item.title);
+      const row = document.createElement("div");
+      row.className = "item" + (state[key] ? " checked" : "");
+      row.dataset.key = key;
+      row.onclick = () => toggle(key);
+
+      row.innerHTML =
+        '<div class="checkbox"><svg class="checkmark" viewBox="0 0 10 7"><path d="M1 3.5 L4 6.5 L9 1"/></svg></div>' +
+        '<div class="item-body">' +
+          '<div class="item-title">' + item.title + '</div>' +
+          '<div class="item-desc">' + item.desc + '</div>' +
+        '</div>';
+      div.appendChild(row);
+    });
+
+    container.appendChild(div);
+  });
+}
+
+document.getElementById("filters").addEventListener("click", e => {
+  const btn = e.target.closest(".filter-btn");
+  if (!btn) return;
+  currentFilter = btn.dataset.filter;
+  document.querySelectorAll(".filter-btn").forEach(b => b.classList.toggle("active", b === btn));
+  render();
+});
+
+render();
+updateProgress();
+</script>

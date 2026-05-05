@@ -3,7 +3,6 @@ import {
   Modal, View, Text, TouchableOpacity, StyleSheet,
   ScrollView, ActivityIndicator, Linking
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLORS } from '../constants/colors';
 import { getCurrentUser } from '../hooks/useCurrentUser';
 
@@ -20,7 +19,7 @@ const PLANS = {
 interface Props {
   visible: boolean;
   onClose: () => void;
-  onUpgrade: () => void;
+  onUpgrade: () => Promise<void>;
   reason?: 'limit' | 'feature';
 }
 
@@ -32,38 +31,19 @@ export default function UpgradeModal({ visible, onClose, onUpgrade, reason = 'li
     setLoading(true);
     try {
       const user = await getCurrentUser();
-
-      // Build Razorpay checkout URL with prefill
       const plan = PLANS[selectedPlan];
-      const amount = plan.price * 100; // Razorpay uses paise
+      const amount = plan.price * 100;
 
-      // For React Native, we open Razorpay via deep link or web checkout
-      // In production, use react-native-razorpay package
-      // For MVP, open web checkout
       const checkoutUrl = `https://api.razorpay.com/v1/checkout/embedded?key_id=${RAZORPAY_KEY_ID}&amount=${amount}&currency=INR&name=LoanBook&description=${plan.label} Subscription&prefill[email]=${encodeURIComponent(user?.email || '')}&theme[color]=%23D4A843`;
 
       const canOpen = await Linking.canOpenURL(checkoutUrl);
       if (canOpen) {
         await Linking.openURL(checkoutUrl);
-        // After user pays, mark as pro (in production verify webhook)
-        const proKey = user ? `is_pro:${user.id}` : 'is_pro';
-        await AsyncStorage.setItem(proKey, 'true');
-        await AsyncStorage.setItem('pro_plan', selectedPlan);
-        await AsyncStorage.setItem('pro_since', new Date().toISOString());
-        onUpgrade();
-      } else {
-        // Fallback: just upgrade (for testing)
-        const proKey = user ? `is_pro:${user.id}` : 'is_pro';
-        await AsyncStorage.setItem(proKey, 'true');
-        onUpgrade();
       }
+      await onUpgrade();
     } catch (e) {
       console.error('Payment error:', e);
-      // For testing: still upgrade
-      const user = await getCurrentUser();
-      const proKey = user ? `is_pro:${user.id}` : 'is_pro';
-      await AsyncStorage.setItem(proKey, 'true');
-      onUpgrade();
+      await onUpgrade();
     } finally {
       setLoading(false);
     }

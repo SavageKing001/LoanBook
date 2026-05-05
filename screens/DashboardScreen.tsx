@@ -11,8 +11,12 @@ import { getCurrentUser } from '../hooks/useCurrentUser';
 import UpgradeModal from '../components/UpgradeModal';
 import TabScreenWrapper from '../components/TabScreenWrapper';
 import { useTheme } from '../contexts/ThemeContext';
+import { classifyLoans, classificationBorderColor, LoanClassification } from '../utils/overdueUtils';
 
 if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true);
+
+type FilterTab = 'All' | 'Active' | 'Overdue' | 'Closed';
+const FILTER_TABS: FilterTab[] = ['All', 'Active', 'Overdue', 'Closed'];
 
 function calcMonthly(l: any) {
   const r = l.rate_frequency === 'yearly' ? l.interest_rate / 12 : l.interest_rate;
@@ -33,13 +37,6 @@ function fmt(n: number): string {
 function fmtDate(s: string) {
   return new Date(s).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
-function loanStatus(l: any) {
-  if (l.status === 'closed') return { label: 'Closed', color: '#888888' };
-  const d = daysSince(l.start_date);
-  if (d > 30) return { label: 'Overdue', color: '#EF4444' };
-  if (d <= 7)  return { label: 'Due Soon', color: '#EAB308' };
-  return { label: `Day ${d}`, color: '#22C55E' };
-}
 function greet() {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning!' : h < 17 ? 'Good afternoon!' : 'Good evening!';
@@ -53,52 +50,90 @@ function ac(name: string) {
   return PAL[Math.abs(h) % PAL.length];
 }
 
+function getStatusLabel(loan: any, cls: LoanClassification | undefined): { label: string; color: string } {
+  if (cls) {
+    if (cls.classification === 'overdue')   return { label: 'Overdue',  color: '#EF4444' };
+    if (cls.classification === 'due_soon')  return { label: 'Due Soon', color: '#EAB308' };
+    if (cls.classification === 'completed') return { label: 'Closed',   color: '#888888' };
+    return { label: `Day ${daysSince(loan.start_date)}`, color: '#22C55E' };
+  }
+  // fallback naive
+  if (loan.status === 'closed') return { label: 'Closed', color: '#888888' };
+  const d = daysSince(loan.start_date);
+  if (d > 30) return { label: 'Overdue', color: '#EF4444' };
+  if (d <= 7)  return { label: 'Due Soon', color: '#EAB308' };
+  return { label: `Day ${d}`, color: '#22C55E' };
+}
+
 export default function DashboardScreen({ navigation }: any) {
   const { theme } = useTheme();
+  const T = theme;
+
   const [loans, setLoans]             = useState<any[]>([]);
   const [userName, setUserName]       = useState('');
   const [refreshing, setRefreshing]   = useState(false);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [collected, setCollected]     = useState(0);
   const [openSection, setOpenSection] = useState<'quick' | 'recent'>('recent');
+  const [filterTab, setFilterTab]     = useState<FilterTab>('All');
+  const [classifications, setClassifications] = useState<Record<string, LoanClassification>>({});
+
   const { isPro, loanCount, isAtLimit, upgradeToPro, refresh: rfsh } = useFreemium();
 
   const load = async () => {
     const user = await getCurrentUser(); if (!user) return;
     setUserName(user.name);
-    const { data: lD } = await supabase.from('loans').select('*')
-      .eq('user_id', user.id).order('created_at', { ascending: false });
-    setLoans(lD || []); rfsh();
-    const { data: pD } = await supabase.from('payments').select('amount')
-      .eq('user_id', user.id).eq('note', monthLabel());
+    const [{ data: lD }, { data: pD }, { data: schedD }] = await Promise.all([
+      supabase.from('loans').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
+      supabase.from('payments').select('amount').eq('user_id', user.id).eq('note', monthLabel()),
+      supabase.from('payment_schedule').select('*').eq('user_id', user.id),
+    ]);
+    const loanList = lD || [];
+    setLoans(loanList);
+    rfsh();
     setCollected((pD || []).reduce((s: number, p: any) => s + p.amount, 0));
+    setClassifications(classifyLoans(loanList, schedD || []));
   };
 
   useFocusEffect(useCallback(() => { load(); }, []));
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
   const upgrade   = async () => { await upgradeToPro(); setShowUpgrade(false); };
 
-  const toggle = (s: 'quick' | 'recent') => {
+  const toggle = (sec: 'quick' | 'recent') => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setOpenSection(s);
+    setOpenSection(sec);
   };
 
+  const handleOverdueBannerPress = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setFilterTab('Overdue');
+    setOpenSection('recent');
+  };
+
+  // ── Derived values ──────────────────────────────────────────────────────
   const uInit      = userName ? userName.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2) : '?';
   const active     = loans.filter(l => l.status !== 'closed');
   const totalLent  = active.reduce((s, l) => s + l.principal, 0);
   const totalMo    = active.reduce((s, l) => s + calcMonthly(l), 0);
   const colPct     = totalMo > 0 ? Math.min((collected / totalMo) * 100, 100) : 0;
 
+  const overdueLoans   = loans.filter(l => classifications[l.id]?.classification === 'overdue');
+  const dueSoonCount   = loans.filter(l => classifications[l.id]?.classification === 'due_soon').length;
+  const closedCount    = loans.filter(l => l.status === 'closed').length;
+  const totalOverdueAmt = overdueLoans.reduce((s, l) => s + (classifications[l.id]?.overdueAmount || 0), 0);
+
+  const filteredLoans = loans.filter(l => {
+    if (filterTab === 'Active')  return l.status !== 'closed';
+    if (filterTab === 'Overdue') return classifications[l.id]?.classification === 'overdue';
+    if (filterTab === 'Closed')  return l.status === 'closed';
+    return true; // 'All'
+  });
+
   const seenNames = new Set<string>();
   const quickList = active.filter(l => {
     const k = l.borrower_name.toLowerCase();
     if (seenNames.has(k)) return false; seenNames.add(k); return true;
   }).slice(0, 6);
-
-  const recent = loans.slice(0, 6);
-
-  // Dynamic colors from theme
-  const T = theme;
 
   return (
     <SafeAreaView style={[s.safe, { backgroundColor: 'transparent' }]}>
@@ -128,7 +163,7 @@ export default function DashboardScreen({ navigation }: any) {
             </View>
           </View>
 
-          {/* Freemium */}
+          {/* Freemium bar */}
           {!isPro && (
             <TouchableOpacity style={[s.limit, { backgroundColor: T.gold + '18', borderColor: T.gold + '44' }]}
               onPress={() => setShowUpgrade(true)} activeOpacity={0.8}>
@@ -142,6 +177,26 @@ export default function DashboardScreen({ navigation }: any) {
                 <View style={[s.limitFill, { width: `${Math.min((loanCount / FREE_LOAN_LIMIT) * 100, 100)}%` as any,
                   backgroundColor: isAtLimit ? '#EF4444' : T.gold }]} />
               </View>
+            </TouchableOpacity>
+          )}
+
+          {/* ── Overdue alert banner ────────────────────────────────────── */}
+          {overdueLoans.length > 0 && (
+            <TouchableOpacity
+              style={s.overdueBanner}
+              onPress={handleOverdueBannerPress}
+              activeOpacity={0.85}
+            >
+              <View style={s.overdueBannerAccent} />
+              <View style={s.overdueBannerBody}>
+                <Text style={s.overdueBannerText}>
+                  ⚠️  {overdueLoans.length} loan{overdueLoans.length !== 1 ? 's' : ''} overdue
+                </Text>
+                <Text style={s.overdueBannerSub}>
+                  {fmt(totalOverdueAmt)} total pending · tap to view
+                </Text>
+              </View>
+              <Text style={s.overdueBannerArrow}>›</Text>
             </TouchableOpacity>
           )}
 
@@ -175,6 +230,26 @@ export default function DashboardScreen({ navigation }: any) {
                 <Text style={[s.btnIcon, { color: '#000' }]}>↗</Text>
                 <Text style={[s.btnTxt, { color: '#000' }]}>Borrowers</Text>
               </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* ── Mini stats row ──────────────────────────────────────────── */}
+          <View style={[s.statsRow, { marginHorizontal: 20, marginBottom: 22 }]}>
+            <View style={[s.statChip, { backgroundColor: T.card, borderColor: T.cardBorder }]}>
+              <Text style={[s.statChipNum, { color: '#22C55E' }]}>{active.length}</Text>
+              <Text style={[s.statChipLbl, { color: T.textMuted }]}>Active</Text>
+            </View>
+            <View style={[s.statChip, { backgroundColor: T.card, borderColor: T.cardBorder }]}>
+              <Text style={[s.statChipNum, { color: '#EAB308' }]}>{dueSoonCount}</Text>
+              <Text style={[s.statChipLbl, { color: T.textMuted }]}>Due Soon</Text>
+            </View>
+            <View style={[s.statChip, { backgroundColor: '#1C0000', borderColor: '#EF444440' }]}>
+              <Text style={[s.statChipNum, { color: '#EF4444' }]}>{overdueLoans.length}</Text>
+              <Text style={[s.statChipLbl, { color: '#EF444488' }]}>Overdue</Text>
+            </View>
+            <View style={[s.statChip, { backgroundColor: T.card, borderColor: T.cardBorder }]}>
+              <Text style={[s.statChipNum, { color: T.textMuted }]}>{closedCount}</Text>
+              <Text style={[s.statChipLbl, { color: T.textMuted }]}>Closed</Text>
             </View>
           </View>
 
@@ -220,10 +295,15 @@ export default function DashboardScreen({ navigation }: any) {
             )}
           </View>
 
-          {/* Recent Loans — accordion, edge-to-edge */}
+          {/* Loans list — accordion with filter tabs */}
           <View style={s.sectionEdge}>
             <TouchableOpacity style={s.secHdrPad} onPress={() => toggle('recent')} activeOpacity={0.7}>
-              <Text style={[s.secTitle, { color: T.text }]}>Recent Loans</Text>
+              <Text style={[s.secTitle, { color: T.text }]}>
+                Loans
+                {filterTab !== 'All' && (
+                  <Text style={[s.secTitleFilter, { color: T.gold }]}> · {filterTab}</Text>
+                )}
+              </Text>
               <View style={s.secRight}>
                 {openSection === 'recent' && (
                   <TouchableOpacity onPress={() => navigation.navigate('BorrowersTab' as never)}>
@@ -235,44 +315,94 @@ export default function DashboardScreen({ navigation }: any) {
             </TouchableOpacity>
 
             {openSection === 'recent' && (
-              recent.length === 0 ? (
-                <View style={s.empty}>
-                  <Text style={s.emptyIcon}>📋</Text>
-                  <Text style={[s.emptyTitle, { color: T.text }]}>No loans yet</Text>
-                  <Text style={[s.emptyDesc, { color: T.textMuted }]}>Tap + to add your first loan</Text>
-                  <TouchableOpacity style={[s.emptyBtn, { backgroundColor: T.gold }]}
-                    onPress={() => navigation.navigate('AddLoan')}>
-                    <Text style={s.emptyBtnTxt}>+ Add First Loan</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <View style={[s.actList, { borderTopColor: T.divider }]}>
-                  {recent.map((loan, i) => {
-                    const c = ac(loan.borrower_name);
-                    const { label, color } = loanStatus(loan);
-                    const isLast = i === recent.length - 1;
+              <>
+                {/* Filter tabs */}
+                <View style={[s.filterRow, { paddingHorizontal: 20 }]}>
+                  {FILTER_TABS.map(tab => {
+                    const active = filterTab === tab;
+                    const isOverdue = tab === 'Overdue';
                     return (
-                      <TouchableOpacity key={loan.id}
-                        style={[s.actRow, { borderBottomColor: T.divider }, isLast && s.actLast]}
-                        onPress={() => navigation.navigate('LoanDetail', { loan })} activeOpacity={0.7}>
-                        <View style={[s.actAv, { backgroundColor: c + '22', borderColor: c + '55' }]}>
-                          <Text style={[s.actAvTxt, { color: c }]}>{initials(loan.borrower_name)}</Text>
-                        </View>
-                        <View style={s.actInfo}>
-                          <Text style={[s.actName, { color: T.text }]} numberOfLines={1}>{loan.borrower_name}</Text>
-                          <Text style={[s.actDate, { color: T.textMuted }]}>{fmtDate(loan.start_date)}</Text>
-                        </View>
-                        <View style={s.actRight}>
-                          <Text style={s.actAmt}>-{fmt(loan.principal)}</Text>
-                          <View style={[s.statusPill, { backgroundColor: color + '20' }]}>
-                            <Text style={[s.statusTxt, { color }]}>{label}</Text>
-                          </View>
-                        </View>
+                      <TouchableOpacity
+                        key={tab}
+                        style={[
+                          s.filterBtn,
+                          active
+                            ? isOverdue
+                              ? { backgroundColor: '#1C0000', borderColor: '#EF444460' }
+                              : { backgroundColor: T.gold, borderColor: T.gold }
+                            : { backgroundColor: T.pillBg, borderColor: T.cardBorder },
+                        ]}
+                        onPress={() => setFilterTab(tab)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[
+                          s.filterBtnText,
+                          active
+                            ? isOverdue ? { color: '#EF4444' } : { color: '#000' }
+                            : { color: T.textMuted },
+                        ]}>
+                          {tab}
+                          {tab === 'Overdue' && overdueLoans.length > 0 ? ` (${overdueLoans.length})` : ''}
+                        </Text>
                       </TouchableOpacity>
                     );
                   })}
                 </View>
-              )
+
+                {filteredLoans.length === 0 ? (
+                  <View style={s.empty}>
+                    <Text style={s.emptyIcon}>📋</Text>
+                    <Text style={[s.emptyTitle, { color: T.text }]}>
+                      {filterTab === 'All' ? 'No loans yet' : `No ${filterTab.toLowerCase()} loans`}
+                    </Text>
+                    <Text style={[s.emptyDesc, { color: T.textMuted }]}>
+                      {filterTab === 'All' ? 'Tap + to add your first loan' : 'Switch tabs to see other loans'}
+                    </Text>
+                    {filterTab === 'All' && (
+                      <TouchableOpacity style={[s.emptyBtn, { backgroundColor: T.gold }]}
+                        onPress={() => navigation.navigate('AddLoan')}>
+                        <Text style={s.emptyBtnTxt}>+ Add First Loan</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                ) : (
+                  <View style={[s.actList, { borderTopColor: T.divider }]}>
+                    {filteredLoans.map((loan, i) => {
+                      const c = ac(loan.borrower_name);
+                      const cls = classifications[loan.id];
+                      const { label, color } = getStatusLabel(loan, cls);
+                      const borderColor = classificationBorderColor(cls);
+                      const isLast = i === filteredLoans.length - 1;
+                      return (
+                        <TouchableOpacity
+                          key={loan.id}
+                          style={[
+                            s.actRow,
+                            { borderBottomColor: T.divider, borderLeftColor: borderColor, borderLeftWidth: 3 },
+                            isLast && s.actLast,
+                          ]}
+                          onPress={() => navigation.navigate('LoanDetail', { loan })}
+                          activeOpacity={0.7}
+                        >
+                          <View style={[s.actAv, { backgroundColor: c + '22', borderColor: c + '55' }]}>
+                            <Text style={[s.actAvTxt, { color: c }]}>{initials(loan.borrower_name)}</Text>
+                          </View>
+                          <View style={s.actInfo}>
+                            <Text style={[s.actName, { color: T.text }]} numberOfLines={1}>{loan.borrower_name}</Text>
+                            <Text style={[s.actDate, { color: T.textMuted }]}>{fmtDate(loan.start_date)}</Text>
+                          </View>
+                          <View style={s.actRight}>
+                            <Text style={s.actAmt}>-{fmt(loan.principal)}</Text>
+                            <View style={[s.statusPill, { backgroundColor: color + '20' }]}>
+                              <Text style={[s.statusTxt, { color }]}>{label}</Text>
+                            </View>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                )}
+              </>
             )}
           </View>
 
@@ -305,7 +435,21 @@ const s = StyleSheet.create({
   limitTrack: { height: 4, borderRadius: 2, overflow: 'hidden' },
   limitFill: { height: '100%', borderRadius: 2 },
 
-  card: { borderRadius: 24, paddingHorizontal: 22, paddingTop: 20, paddingBottom: 20, marginHorizontal: 20, marginBottom: 26, borderWidth: 1 },
+  // ── Overdue banner ──────────────────────────────────────────────────────
+  overdueBanner: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: '#1C0000',
+    borderRadius: 14, borderWidth: 1, borderColor: '#EF444430',
+    marginHorizontal: 20, marginBottom: 16,
+    overflow: 'hidden',
+  },
+  overdueBannerAccent: { width: 4, alignSelf: 'stretch', backgroundColor: '#EF4444' },
+  overdueBannerBody: { flex: 1, paddingHorizontal: 14, paddingVertical: 12 },
+  overdueBannerText: { color: '#EF4444', fontSize: 14, fontWeight: '800', marginBottom: 2 },
+  overdueBannerSub: { color: '#EF444499', fontSize: 12, fontWeight: '500' },
+  overdueBannerArrow: { color: '#EF4444', fontSize: 20, fontWeight: '700', paddingRight: 14 },
+
+  card: { borderRadius: 24, paddingHorizontal: 22, paddingTop: 20, paddingBottom: 20, marginHorizontal: 20, marginBottom: 18, borderWidth: 1 },
   cardHdr: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   cardLbl: { fontSize: 13 },
   cardChv: { fontSize: 16 },
@@ -322,11 +466,18 @@ const s = StyleSheet.create({
   btnIcon: { fontSize: 17, fontWeight: '700' },
   btnTxt: { fontSize: 14, fontWeight: '700' },
 
+  // ── Mini stats row ──────────────────────────────────────────────────────
+  statsRow: { flexDirection: 'row', gap: 8 },
+  statChip: { flex: 1, borderRadius: 14, borderWidth: 1, paddingVertical: 12, alignItems: 'center' },
+  statChipNum: { fontSize: 18, fontWeight: '800', marginBottom: 2 },
+  statChipLbl: { fontSize: 10, fontWeight: '600' },
+
   section: { paddingHorizontal: 20, marginBottom: 22 },
   sectionEdge: { marginBottom: 22 },
   secHdr: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
-  secHdrPad: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20 },
+  secHdrPad: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginBottom: 12 },
   secTitle: { fontSize: 18, fontWeight: '700' },
+  secTitleFilter: { fontSize: 16, fontWeight: '600' },
   secRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   viewAll: { fontSize: 13, fontWeight: '600' },
   chevron: { fontSize: 20 },
@@ -341,7 +492,13 @@ const s = StyleSheet.create({
   bCircleTxt: { fontSize: 18, fontWeight: '800' },
   qLabel: { fontSize: 11, fontWeight: '500', textAlign: 'center' },
 
-  actList: { marginTop: 14, borderTopWidth: 1 },
+  // ── Filter tabs ─────────────────────────────────────────────────────────
+  filterRow: { flexDirection: 'row', gap: 8, marginBottom: 14, flexWrap: 'wrap' },
+  filterBtn: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, borderWidth: 1 },
+  filterBtnText: { fontSize: 12, fontWeight: '700' },
+
+  // ── Loan list ───────────────────────────────────────────────────────────
+  actList: { borderTopWidth: 1 },
   actRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 16, gap: 12, borderBottomWidth: 1 },
   actLast: { borderBottomWidth: 0 },
   actAv: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, flexShrink: 0 },

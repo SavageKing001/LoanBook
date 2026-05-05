@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import React, { useEffect, useState, useRef } from 'react';
+import { NavigationContainer, NavigationContainerRef } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createStackNavigator } from '@react-navigation/stack';
 import {
   Text, View, ActivityIndicator, Platform, StatusBar,
-  StyleSheet, Dimensions,
+  StyleSheet, Dimensions, AppState, AppStateStatus,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { enableScreens } from 'react-native-screens';
 import Svg, {
@@ -17,6 +18,7 @@ import type { RootStackParamList, AppStackParamList, TabsParamList } from './typ
 import { supabase } from './lib/supabase';
 import CustomBottomTabBar from './components/CustomBottomTabBar';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
+import { ProProvider } from './contexts/ProContext';
 
 enableScreens();
 
@@ -32,6 +34,29 @@ import ReportsScreen from './screens/ReportsScreen';
 import PaymentHistoryScreen from './screens/PaymentHistoryScreen';
 import PaymentScheduleScreen from './screens/PaymentScheduleScreen';
 import ResetPasswordScreen from './screens/ResetPasswordScreen';
+import { syncOverdueStatuses } from './utils/scheduleUtils';
+import * as Notifications from 'expo-notifications';
+import {
+  registerForPushNotifications,
+  savePushToken,
+  scheduleOverdueNotifications,
+} from './utils/notificationUtils';
+
+const navigationRef = React.createRef<NavigationContainerRef<any>>();
+
+async function refreshNotifications(userId: string): Promise<void> {
+  try {
+    const notifEnabled = await AsyncStorage.getItem('notif_overdue');
+    if (notifEnabled === 'false') return;
+    const { data: loans } = await supabase
+      .from('loans').select('*').eq('user_id', userId).eq('is_deleted', false);
+    const { data: schedules } = await supabase
+      .from('payment_schedule').select('*').eq('user_id', userId);
+    if (loans && schedules) await scheduleOverdueNotifications(loans, schedules);
+  } catch (e) {
+    console.error('[App] refreshNotifications error:', e);
+  }
+}
 
 const { width: W, height: H } = Dimensions.get('screen');
 
@@ -153,6 +178,8 @@ function AppNavigator() {
 function RootApp() {
   const { isDark } = useTheme();
   const [initialRoute, setInitialRoute] = useState<keyof RootStackParamList | null>(null);
+  const userIdRef = useRef<string | null>(null);
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
 
   useEffect(() => {
     StatusBar.setBarStyle(isDark ? 'light-content' : 'dark-content');
@@ -164,6 +191,15 @@ function RootApp() {
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
       setInitialRoute(data.session ? 'App' : 'Onboarding');
+      if (data.session?.user?.id) {
+        const uid = data.session.user.id;
+        userIdRef.current = uid;
+        syncOverdueStatuses(uid);
+        registerForPushNotifications().then(token => {
+          if (token) savePushToken(uid, token);
+        });
+        refreshNotifications(uid);
+      }
     }).catch(() => {
       if (!mounted) return;
       setInitialRoute('Onboarding');
@@ -171,9 +207,29 @@ function RootApp() {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!mounted) return;
       setInitialRoute(session ? 'App' : 'Onboarding');
+      userIdRef.current = session?.user?.id ?? null;
     });
     return () => { mounted = false; sub.subscription.unsubscribe(); };
   }, [isDark]);
+
+  // Re-schedule notifications when app returns to foreground
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (appStateRef.current.match(/inactive|background/) && nextState === 'active') {
+        if (userIdRef.current) refreshNotifications(userIdRef.current);
+      }
+      appStateRef.current = nextState;
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Navigate to Dashboard when user taps a notification
+  useEffect(() => {
+    const sub = Notifications.addNotificationResponseReceivedListener(() => {
+      navigationRef.current?.navigate('App' as never);
+    });
+    return () => sub.remove();
+  }, []);
 
   const rootBg = isDark ? '#000000' : '#E8F5EA';
 
@@ -196,7 +252,7 @@ function RootApp() {
   return (
     <View style={{ flex: 1, backgroundColor: rootBg }}>
       <AppGradient />
-      <NavigationContainer>
+      <NavigationContainer ref={navigationRef}>
         <StatusBar
           barStyle={isDark ? 'light-content' : 'dark-content'}
           backgroundColor="transparent"
@@ -220,7 +276,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <RootApp />
+        <ProProvider>
+          <RootApp />
+        </ProProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

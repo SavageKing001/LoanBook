@@ -262,3 +262,22 @@ export async function syncScheduleStatus(
       .eq('id', u.id);
   }
 }
+
+// Batch-marks all past-due pending/partial rows as 'overdue' for a user.
+// Call once on app launch after session is confirmed.
+export async function syncOverdueStatuses(userId: string): Promise<void> {
+  try {
+    const today = new Date().toISOString().split('T')[0];
+    const { data: rows } = await supabase
+      .from('payment_schedule')
+      .select('id')
+      .eq('user_id', userId)
+      .in('status', ['pending', 'partial'])
+      .lt('due_date', today);
+    if (!rows || rows.length === 0) return;
+    const ids = rows.map((r: any) => r.id);
+    await supabase.from('payment_schedule').update({ status: 'overdue' }).in('id', ids);
+  } catch (e) {
+    console.error('[scheduleUtils] syncOverdueStatuses error:', e);
+  }
+}

@@ -10,6 +10,7 @@ import { getCurrentUser } from '../hooks/useCurrentUser';
 import HeaderBar from '../components/HeaderBar';
 import TabScreenWrapper from '../components/TabScreenWrapper';
 import { useTheme } from '../contexts/ThemeContext';
+import { classifyLoans } from '../utils/overdueUtils';
 
 function calcMonthly(loan: any) {
   const rate = loan.rate_frequency === 'yearly' ? loan.interest_rate / 12 : loan.interest_rate;
@@ -46,6 +47,7 @@ interface BorrowerSummary {
   totalPrincipal: number;
   totalMonthly: number;
   totalCollected: number;
+  overdueCount: number;
   loans: any[];
 }
 
@@ -62,15 +64,15 @@ export default function BorrowersScreen({ navigation }: any) {
         const user = await getCurrentUser();
         if (!user) { setLoading(false); return; }
 
-        const { data: loans } = await supabase
-          .from('loans').select('*').eq('user_id', user.id)
-          .order('created_at', { ascending: false });
-
-        const { data: payments } = await supabase
-          .from('payments').select('*').eq('user_id', user.id);
+        const [{ data: loans }, { data: payments }, { data: schedData }] = await Promise.all([
+          supabase.from('loans').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
+          supabase.from('payments').select('*').eq('user_id', user.id),
+          supabase.from('payment_schedule').select('*').eq('user_id', user.id),
+        ]);
 
         const loanList = loans || [];
         const paymentList = payments || [];
+        const classifications = classifyLoans(loanList, schedData || []);
 
         const map: Record<string, BorrowerSummary> = {};
         for (const loan of loanList) {
@@ -84,8 +86,12 @@ export default function BorrowersScreen({ navigation }: any) {
               totalPrincipal: 0,
               totalMonthly: 0,
               totalCollected: 0,
+              overdueCount: 0,
               loans: [],
             };
+          }
+          if (classifications[loan.id]?.classification === 'overdue') {
+            map[key].overdueCount += 1;
           }
           map[key].loans.push(loan);
           if (loan.status === 'closed') {
@@ -274,6 +280,11 @@ export default function BorrowersScreen({ navigation }: any) {
                           <Text style={[s.borrowerAmount, { color: T.gold }]}>{formatAmount(b.totalMonthly)}/mo</Text>
                         )}
                         <View style={s.badgeRow}>
+                          {b.overdueCount > 0 && (
+                            <View style={[s.overdueBadge, { backgroundColor: '#1C000088', borderColor: '#EF444455' }]}>
+                              <Text style={[s.overdueBadgeText, { color: '#EF4444' }]}>{b.overdueCount} overdue</Text>
+                            </View>
+                          )}
                           {b.activeLoans > 0 && (
                             <View style={[s.activeBadge, { backgroundColor: T.green + '18', borderColor: T.green + '44' }]}>
                               <Text style={[s.activeBadgeText, { color: T.green }]}>{b.activeLoans} active</Text>
@@ -355,6 +366,8 @@ const s = StyleSheet.create({
   borrowerRight: { alignItems: 'flex-end', gap: 5, flexShrink: 0 },
   borrowerAmount: { fontSize: 13, fontWeight: '700' },
   badgeRow: { flexDirection: 'row', gap: 4 },
+  overdueBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, borderWidth: 1 },
+  overdueBadgeText: { fontSize: 10, fontWeight: '700' },
   activeBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, borderWidth: 1 },
   activeBadgeText: { fontSize: 10, fontWeight: '700' },
   closedBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },

@@ -5,9 +5,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { scheduleOverdueNotifications, cancelAllNotifications } from '../utils/notificationUtils';
 import { useFocusEffect } from '@react-navigation/native';
 import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
+import { useFreemium, FREE_LOAN_LIMIT } from '../hooks/useFreemium';
+import UpgradeModal from '../components/UpgradeModal';
 import HeaderBar from '../components/HeaderBar';
 import TabScreenWrapper from '../components/TabScreenWrapper';
 import { useTheme } from '../contexts/ThemeContext';
@@ -75,7 +78,8 @@ export default function SettingsScreen({ navigation }: any) {
   const [notifOverdue, setNotifOverdue] = useState(true);
   const [notifWeekly, setNotifWeekly] = useState(false);
 
-  const [isPro] = useState(false);
+  const { isPro, loanCount, isAtLimit, upgradeToPro, refresh: refreshFreemium } = useFreemium();
+  const [showUpgrade, setShowUpgrade] = useState(false);
 
   useFocusEffect(useCallback(() => {
     const load = async () => {
@@ -95,10 +99,33 @@ export default function SettingsScreen({ navigation }: any) {
       if (nw !== null) setNotifWeekly(nw === 'true');
     };
     load();
+    refreshFreemium();
   }, []));
 
   const saveNotif = async (key: string, val: boolean) => {
     await AsyncStorage.setItem(key, String(val));
+  };
+
+  const handleNotifToggle = async (key: string, val: boolean) => {
+    if (key === 'notif_interest') setNotifInterest(val);
+    if (key === 'notif_overdue') setNotifOverdue(val);
+    await saveNotif(key, val);
+
+    const overdueOn = key === 'notif_overdue' ? val : notifOverdue;
+    const interestOn = key === 'notif_interest' ? val : notifInterest;
+
+    if (overdueOn || interestOn) {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user?.id) {
+        const { data: loans } = await supabase
+          .from('loans').select('*').eq('user_id', user.id).eq('is_deleted', false);
+        const { data: schedules } = await supabase
+          .from('payment_schedule').select('*').eq('user_id', user.id);
+        if (loans && schedules) await scheduleOverdueNotifications(loans, schedules);
+      }
+    } else {
+      await cancelAllNotifications();
+    }
   };
 
   const doLogout = async () => {
@@ -138,6 +165,13 @@ export default function SettingsScreen({ navigation }: any) {
         onCancel={() => setShowDeleteConfirm(false)}
       />
 
+      <UpgradeModal
+        visible={showUpgrade}
+        onClose={() => setShowUpgrade(false)}
+        onUpgrade={async () => { await upgradeToPro(); setShowUpgrade(false); }}
+        reason="feature"
+      />
+
       <TabScreenWrapper intense>
         <HeaderBar title="Settings" initials={initials} />
 
@@ -165,10 +199,19 @@ export default function SettingsScreen({ navigation }: any) {
 
           {/* Upgrade */}
           {!isPro && (
-            <TouchableOpacity style={[styles.upgradeCard, { borderColor: T.gold + '60' }]} activeOpacity={0.85}>
-              <View>
+            <TouchableOpacity style={[styles.upgradeCard, { borderColor: T.gold + '60' }]} activeOpacity={0.85} onPress={() => setShowUpgrade(true)}>
+              <View style={{ flex: 1 }}>
                 <Text style={[styles.upgradeTitle, { color: T.gold }]}>⭐ Upgrade to LoanBook Pro</Text>
                 <Text style={[styles.upgradeDesc, { color: T.textMuted }]}>Unlimited loans • PDF export • WhatsApp reminders</Text>
+                <View style={[styles.upgradeProgressTrack, { backgroundColor: T.divider, marginTop: 10 }]}>
+                  <View style={[styles.upgradeProgressFill, {
+                    width: `${Math.min((loanCount / FREE_LOAN_LIMIT) * 100, 100)}%` as any,
+                    backgroundColor: isAtLimit ? COLORS.red : T.gold,
+                  }]} />
+                </View>
+                <Text style={[styles.upgradeProgressLabel, { color: T.textMuted }]}>
+                  {loanCount} / {FREE_LOAN_LIMIT} loans used
+                </Text>
               </View>
               <View style={styles.upgradePrice}>
                 <Text style={[styles.upgradePriceText, { color: T.gold }]}>₹200</Text>
@@ -210,7 +253,7 @@ export default function SettingsScreen({ navigation }: any) {
               rightElement={
                 <Switch
                   value={notifInterest}
-                  onValueChange={v => { setNotifInterest(v); saveNotif('notif_interest', v); }}
+                  onValueChange={v => handleNotifToggle('notif_interest', v)}
                   trackColor={{ false: T.divider, true: T.gold }}
                   thumbColor="#fff"
                 />
@@ -223,7 +266,7 @@ export default function SettingsScreen({ navigation }: any) {
               rightElement={
                 <Switch
                   value={notifOverdue}
-                  onValueChange={v => { setNotifOverdue(v); saveNotif('notif_overdue', v); }}
+                  onValueChange={v => handleNotifToggle('notif_overdue', v)}
                   trackColor={{ false: T.divider, true: T.gold }}
                   thumbColor="#fff"
                 />
@@ -304,9 +347,12 @@ const styles = StyleSheet.create({
   upgradeCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#1A1200', borderRadius: 16, padding: 16, marginBottom: 20, borderWidth: 1 },
   upgradeTitle: { fontSize: 15, fontWeight: '700', marginBottom: 4 },
   upgradeDesc: { fontSize: 12 },
-  upgradePrice: { flexDirection: 'row', alignItems: 'flex-end', gap: 1 },
+  upgradePrice: { flexDirection: 'row', alignItems: 'flex-end', gap: 1, marginLeft: 12 },
   upgradePriceText: { fontSize: 26, fontWeight: '800' },
   upgradePricePer: { fontSize: 12, marginBottom: 4 },
+  upgradeProgressTrack: { height: 4, borderRadius: 2, overflow: 'hidden' },
+  upgradeProgressFill: { height: '100%', borderRadius: 2 },
+  upgradeProgressLabel: { fontSize: 10, marginTop: 4 },
 
   sectionLabel: { fontSize: 11, fontWeight: '600', letterSpacing: 1, marginBottom: 8, marginTop: 4 },
   card: { borderRadius: 14, marginBottom: 20, borderWidth: 1, overflow: 'hidden' },
