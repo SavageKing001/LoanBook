@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useRef } from 'react';
-import { NavigationContainer, NavigationContainerRef } from '@react-navigation/native';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { NavigationContainer, NavigationContainerRef, DefaultTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createStackNavigator } from '@react-navigation/stack';
 import {
@@ -19,6 +19,8 @@ import { supabase } from './lib/supabase';
 import CustomBottomTabBar from './components/CustomBottomTabBar';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { ProProvider } from './contexts/ProContext';
+import { LanguageProvider } from './contexts/LanguageContext';
+import { initLanguage, t } from './utils/i18nUtils';
 
 enableScreens();
 
@@ -33,7 +35,6 @@ import SettingsScreen from './screens/SettingsScreen';
 import ReportsScreen from './screens/ReportsScreen';
 import PaymentHistoryScreen from './screens/PaymentHistoryScreen';
 import PaymentScheduleScreen from './screens/PaymentScheduleScreen';
-import CalendarScreen from './screens/CalendarScreen';
 import ResetPasswordScreen from './screens/ResetPasswordScreen';
 import { syncOverdueStatuses } from './utils/scheduleUtils';
 import * as Notifications from 'expo-notifications';
@@ -154,12 +155,11 @@ function TabNavigator() {
       tabBar={(props) => <CustomBottomTabBar {...props} />}
       screenOptions={{ headerShown: false }}
     >
-      <Tab.Screen name="HomeTab"      component={DashboardScreen} options={{ tabBarLabel: 'Home' }} />
-      <Tab.Screen name="BorrowersTab" component={BorrowersScreen} options={{ tabBarLabel: 'Borrowers' }} />
+      <Tab.Screen name="HomeTab"      component={DashboardScreen} options={{ tabBarLabel: t('nav.home') }} />
+      <Tab.Screen name="BorrowersTab" component={BorrowersScreen} options={{ tabBarLabel: t('nav.borrowers') }} />
       <Tab.Screen name="AddLoanTab"   component={EmptyScreen}     options={{ tabBarLabel: '' }} />
-      <Tab.Screen name="CalendarTab"  component={CalendarScreen}  options={{ tabBarLabel: 'Calendar' }} />
-      <Tab.Screen name="ReportsTab"   component={ReportsScreen}   options={{ tabBarLabel: 'Reports' }} />
-      <Tab.Screen name="SettingsTab"  component={SettingsScreen}  options={{ tabBarLabel: 'More' }} />
+      <Tab.Screen name="ReportsTab"   component={ReportsScreen}   options={{ tabBarLabel: t('nav.reports') }} />
+      <Tab.Screen name="SettingsTab"  component={SettingsScreen}  options={{ tabBarLabel: t('nav.more') }} />
     </Tab.Navigator>
   );
 }
@@ -179,6 +179,19 @@ function AppNavigator() {
 
 function RootApp() {
   const { isDark } = useTheme();
+  const navTheme = {
+    ...DefaultTheme,
+    dark: isDark,
+    colors: {
+      ...DefaultTheme.colors,
+      primary:      '#D4A843',
+      background:   isDark ? '#000000' : '#E8F5EA',
+      card:         isDark ? '#111111' : '#FFFFFF',
+      text:         isDark ? '#FFFFFF' : '#111111',
+      border:       isDark ? '#222222' : 'rgba(0,0,0,0.08)',
+      notification: '#D4A843',
+    },
+  };
   const [initialRoute, setInitialRoute] = useState<keyof RootStackParamList | null>(null);
   const userIdRef = useRef<string | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
@@ -254,7 +267,7 @@ function RootApp() {
   return (
     <View style={{ flex: 1, backgroundColor: rootBg }}>
       <AppGradient />
-      <NavigationContainer ref={navigationRef}>
+      <NavigationContainer ref={navigationRef} theme={navTheme}>
         <StatusBar
           barStyle={isDark ? 'light-content' : 'dark-content'}
           backgroundColor="transparent"
@@ -275,11 +288,26 @@ function RootApp() {
 }
 
 export default function App() {
+  const [langKey, setLangKey] = useState(0);
+  const [langReady, setLangReady] = useState(false);
+
+  useEffect(() => {
+    initLanguage().then(() => setLangReady(true));
+  }, []);
+
+  const handleLanguageChange = useCallback(() => {
+    setLangKey(k => k + 1);
+  }, []);
+
+  if (!langReady) return null;
+
   return (
     <SafeAreaProvider>
       <ThemeProvider>
         <ProProvider>
-          <RootApp />
+          <LanguageProvider onLanguageChange={handleLanguageChange}>
+            <RootApp key={langKey} />
+          </LanguageProvider>
         </ProProvider>
       </ThemeProvider>
     </SafeAreaProvider>

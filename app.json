@@ -36,7 +36,9 @@
           "color": "#D4A843",
           "defaultChannel": "default"
         }
-      ]
+      ],
+      "expo-sharing",
+      "expo-localization"
     ],
     "extra": {
       "supabaseUrl": "https://pihtvngjidzquimafsgg.supabase.co",

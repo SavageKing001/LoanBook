@@ -5,6 +5,8 @@ import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
 import { getCurrentUser } from '../hooks/useCurrentUser';
 import { saveSchedule } from '../utils/scheduleUtils';
+import { CURRENCIES, getCurrencySymbol } from '../utils/currencyUtils';
+import { t } from '../utils/i18nUtils';
 import type { AppStackNav, AppStackRoute } from '../types/navigation';
 
 const DURATION_UNITS = ['Days', 'Months', 'Years'];
@@ -58,10 +60,13 @@ export default function EditLoanScreen({ navigation, route }: Props) {
   const [durationUnit, setDurationUnit] = useState('Months');
   const [showDurationUnit, setShowDurationUnit] = useState(false);
   const [notes, setNotes] = useState(loan.notes || '');
+  const [currency, setCurrency] = useState(loan.currency || 'INR');
+  const [showCurrencyPicker, setShowCurrencyPicker] = useState(false);
+  const [pendingCurrency, setPendingCurrency] = useState<string | null>(null);
 
   const saveChanges = async () => {
     if (!borrowerName || !principal || !interestRate) {
-      Alert.alert('Missing Fields', 'Please fill in Borrower Name, Principal and Interest Rate.');
+      Alert.alert(t('loan.edit_missing'), t('loan.edit_fill'));
       return;
     }
     setLoading(true);
@@ -83,6 +88,7 @@ export default function EditLoanScreen({ navigation, route }: Props) {
           repayment_type: repayment,
           duration: duration || null,
           notes: notes || null,
+          currency,
         })
         .eq('id', loan.id)
         .eq('user_id', user.id);
@@ -116,39 +122,39 @@ export default function EditLoanScreen({ navigation, route }: Props) {
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Edit Loan</Text>
+        <Text style={styles.headerTitle}>{t('loan.edit_title')}</Text>
         <View style={{ width: 36 }} />
       </View>
 
       <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
 
-        <Text style={styles.label}>Borrower Name *</Text>
+        <Text style={styles.label}>{t('loan.full_name')}</Text>
         <TextInput style={styles.input} placeholderTextColor={COLORS.muted} value={borrowerName} onChangeText={setBorrowerName} />
 
-        <Text style={styles.label}>Borrower's Phone Number</Text>
+        <Text style={styles.label}>{t('loan.phone')}</Text>
         <TextInput style={styles.input} placeholderTextColor={COLORS.muted} keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
 
-        <Text style={styles.label}>Principal Amount (₹) *</Text>
+        <Text style={styles.label}>{t('loan.principal')} ({getCurrencySymbol(currency)})</Text>
         <TextInput style={styles.input} placeholderTextColor={COLORS.muted} keyboardType="numeric" value={principal} onChangeText={setPrincipal} />
 
         <View style={styles.row}>
           <View style={styles.halfCol}>
-            <Text style={styles.label}>Interest Rate (%) *</Text>
+            <Text style={styles.label}>{t('loan.interest_rate')}</Text>
             <TextInput style={styles.input} placeholderTextColor={COLORS.muted} keyboardType="numeric" value={interestRate} onChangeText={setInterestRate} />
           </View>
           <View style={styles.halfCol}>
-            <Text style={styles.label}>Frequency</Text>
+            <Text style={styles.label}>{t('loan.rate_frequency')}</Text>
             <Toggle options={['Monthly', 'Yearly']} selected={frequency} onSelect={setFrequency} />
           </View>
         </View>
 
-        <Text style={styles.label}>Interest Type</Text>
+        <Text style={styles.label}>{t('loan.interest_type')}</Text>
         <Toggle options={['Simple', 'Compound']} selected={interestType} onSelect={setInterestType} />
 
-        <Text style={styles.label}>Repayment Type</Text>
+        <Text style={styles.label}>{t('loan.repayment_type')}</Text>
         <PillSelect options={['Interest Only', 'EMI', 'Lump Sum']} selected={repayment} onSelect={setRepayment} />
 
-        <Text style={styles.label}>Duration (Optional)</Text>
+        <Text style={styles.label}>{t('loan.duration')}</Text>
         <View style={styles.durationRow}>
           <TextInput style={[styles.input, { flex: 1 }]} placeholderTextColor={COLORS.muted} keyboardType="numeric" value={duration} onChangeText={setDuration} />
           <TouchableOpacity style={styles.durationUnitBtn} onPress={() => setShowDurationUnit(true)}>
@@ -171,11 +177,61 @@ export default function EditLoanScreen({ navigation, route }: Props) {
           </TouchableOpacity>
         </Modal>
 
-        <Text style={styles.label}>Notes</Text>
+        {/* Currency Picker Modal */}
+        <Modal visible={showCurrencyPicker} transparent animationType="slide">
+          <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowCurrencyPicker(false)}>
+            <View style={styles.currencySheet}>
+              <Text style={styles.currencySheetTitle}>{t('loan.select_currency')}</Text>
+              {CURRENCIES.map(cur => (
+                <TouchableOpacity
+                  key={cur.code}
+                  style={[styles.currencyRow, cur.code === currency && styles.currencyRowActive]}
+                  onPress={() => {
+                    setShowCurrencyPicker(false);
+                    if (cur.code !== currency) setPendingCurrency(cur.code);
+                  }}
+                >
+                  <Text style={[styles.currencyRowSymbol, cur.code === currency && { color: COLORS.gold }]}>{cur.symbol}</Text>
+                  <Text style={[styles.currencyRowCode, cur.code === currency && { color: COLORS.gold }]}>{cur.code}</Text>
+                  <Text style={styles.currencyRowName}>{cur.name}</Text>
+                  {cur.code === currency && <Text style={styles.currencyRowCheck}>✓</Text>}
+                </TouchableOpacity>
+              ))}
+            </View>
+          </TouchableOpacity>
+        </Modal>
+
+        {/* Currency Change Warning Modal */}
+        <Modal visible={!!pendingCurrency} transparent animationType="fade">
+          <View style={styles.warnOverlay}>
+            <View style={styles.warnBox}>
+              <Text style={styles.warnTitle}>{t('loan.currency_warning_title')}</Text>
+              <Text style={styles.warnMessage}>{t('loan.currency_warning_msg')}</Text>
+              <View style={styles.warnBtns}>
+                <TouchableOpacity style={styles.warnCancel} onPress={() => setPendingCurrency(null)}>
+                  <Text style={styles.warnCancelText}>{t('common.cancel')}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.warnConfirm} onPress={() => { setCurrency(pendingCurrency!); setPendingCurrency(null); }}>
+                  <Text style={styles.warnConfirmText}>{t('loan.currency_continue')}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        <Text style={styles.label}>{t('loan.currency')}</Text>
+        <TouchableOpacity style={[styles.input, styles.currencyBtn]} onPress={() => setShowCurrencyPicker(true)}>
+          <Text style={styles.currencyBtnSymbol}>{getCurrencySymbol(currency)}</Text>
+          <Text style={styles.currencyBtnCode}>{currency}</Text>
+          <Text style={styles.currencyBtnName}>{CURRENCIES.find(c => c.code === currency)?.name || currency}</Text>
+          <Text style={styles.currencyBtnChevron}>▾</Text>
+        </TouchableOpacity>
+
+        <Text style={styles.label}>{t('loan_detail.notes')}</Text>
         <TextInput style={[styles.input, styles.textArea]} placeholderTextColor={COLORS.muted} multiline numberOfLines={3} value={notes} onChangeText={setNotes} />
 
         <TouchableOpacity style={[styles.saveBtn, loading && styles.saveBtnDisabled]} onPress={saveChanges} disabled={loading}>
-          {loading ? <ActivityIndicator color="#000" /> : <Text style={styles.saveBtnText}>Save Changes ✓</Text>}
+          {loading ? <ActivityIndicator color="#000" /> : <Text style={styles.saveBtnText}>{t('loan.save_changes')}</Text>}
         </TouchableOpacity>
 
         <View style={{ height: 40 }} />
@@ -217,4 +273,26 @@ const styles = StyleSheet.create({
   dropdownItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: COLORS.cardBorder },
   dropdownItemActive: { backgroundColor: '#1A1A1A' },
   dropdownText: { color: COLORS.white, fontSize: 15 },
+  currencyBtn: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  currencyBtnSymbol: { color: COLORS.gold, fontSize: 18, fontWeight: '700', width: 28 },
+  currencyBtnCode: { color: COLORS.white, fontSize: 15, fontWeight: '700', width: 40 },
+  currencyBtnName: { flex: 1, color: COLORS.muted, fontSize: 14 },
+  currencyBtnChevron: { color: COLORS.muted, fontSize: 12 },
+  currencySheet: { backgroundColor: COLORS.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, borderWidth: 1, borderColor: COLORS.cardBorder, marginTop: 'auto' },
+  currencySheetTitle: { color: COLORS.white, fontSize: 16, fontWeight: '700', marginBottom: 16, textAlign: 'center' },
+  currencyRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.cardBorder },
+  currencyRowActive: { backgroundColor: COLORS.gold + '18' },
+  currencyRowSymbol: { color: COLORS.white, fontSize: 18, fontWeight: '700', width: 28 },
+  currencyRowCode: { color: COLORS.white, fontSize: 14, fontWeight: '700', width: 40 },
+  currencyRowName: { flex: 1, color: COLORS.muted, fontSize: 14 },
+  currencyRowCheck: { color: COLORS.gold, fontSize: 16, fontWeight: '800' },
+  warnOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  warnBox: { backgroundColor: COLORS.card, borderRadius: 20, padding: 24, width: '100%', borderWidth: 1, borderColor: COLORS.cardBorder },
+  warnTitle: { color: COLORS.white, fontSize: 18, fontWeight: '800', marginBottom: 10 },
+  warnMessage: { color: COLORS.muted, fontSize: 14, lineHeight: 22, marginBottom: 24 },
+  warnBtns: { flexDirection: 'row', gap: 12 },
+  warnCancel: { flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: '#1A1A1A', alignItems: 'center', borderWidth: 1, borderColor: COLORS.cardBorder },
+  warnCancelText: { color: COLORS.white, fontWeight: '600' },
+  warnConfirm: { flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: COLORS.gold, alignItems: 'center' },
+  warnConfirmText: { color: '#000', fontWeight: '800' },
 });

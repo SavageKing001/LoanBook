@@ -8,6 +8,8 @@ import { useFocusEffect } from '@react-navigation/native';
 import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
 import { getCurrentUser } from '../hooks/useCurrentUser';
+import { getCurrencySymbol } from '../utils/currencyUtils';
+import { t } from '../utils/i18nUtils';
 
 interface Payment {
   id: string;
@@ -96,6 +98,7 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
   const totalCollected = payments.reduce((s, p) => s + p.amount, 0);
   const monthlyInterest = loan ? (loan.rate_frequency === 'yearly' ? loan.interest_rate / 12 : loan.interest_rate) * loan.principal / 100 : 0;
   const outstanding = loan ? Math.max(loan.principal - totalCollected, 0) : 0;
+  const sym = getCurrencySymbol(loan?.currency || 'INR');
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -104,10 +107,10 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
       <Modal visible={showAddPayment} transparent animationType="slide">
         <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowAddPayment(false)}>
           <View style={styles.modalSheet}>
-            <Text style={styles.modalTitle}>Record Payment</Text>
-            <Text style={styles.modalSub}>from {borrowerName}</Text>
+            <Text style={styles.modalTitle}>{t('payment_history.record_payment')}</Text>
+            <Text style={styles.modalSub}>{t('payment_history.from', { name: borrowerName })}</Text>
 
-            <Text style={styles.fieldLabel}>Amount (₹) *</Text>
+            <Text style={styles.fieldLabel}>{t('payment_history.amount_label', { symbol: sym })}</Text>
             <TextInput
               style={styles.input}
               placeholder={`e.g. ${monthlyInterest.toLocaleString()}`}
@@ -118,10 +121,10 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
               autoFocus
             />
 
-            <Text style={styles.fieldLabel}>Note (optional)</Text>
+            <Text style={styles.fieldLabel}>{t('payment_history.note_label')}</Text>
             <TextInput
               style={styles.input}
-              placeholder="e.g. January interest, Partial payment..."
+              placeholder={t('payment_history.note_placeholder')}
               placeholderTextColor={COLORS.muted}
               value={newNote}
               onChangeText={setNewNote}
@@ -130,7 +133,7 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
             {/* Quick amount shortcuts */}
             {monthlyInterest > 0 && (
               <View style={styles.shortcuts}>
-                <Text style={styles.shortcutLabel}>Quick amounts:</Text>
+                <Text style={styles.shortcutLabel}>{t('payment_history.quick_amounts')}</Text>
                 <View style={styles.shortcutRow}>
                   {[monthlyInterest, monthlyInterest * 3, loan?.principal].filter(Boolean).map((amt, i) => (
                     <TouchableOpacity
@@ -138,7 +141,7 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
                       style={styles.shortcutBtn}
                       onPress={() => setNewAmount(String(amt))}
                     >
-                      <Text style={styles.shortcutBtnText}>₹{amt?.toLocaleString()}</Text>
+                      <Text style={styles.shortcutBtnText}>{sym}{amt?.toLocaleString()}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
@@ -146,7 +149,7 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
             )}
 
             <TouchableOpacity style={styles.saveBtn} onPress={handleAddPayment} disabled={saving}>
-              {saving ? <ActivityIndicator color="#000" /> : <Text style={styles.saveBtnText}>Save Payment</Text>}
+              {saving ? <ActivityIndicator color="#000" /> : <Text style={styles.saveBtnText}>{t('payment_history.save')}</Text>}
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
@@ -156,14 +159,14 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
       <Modal visible={!!showDeleteConfirm} transparent animationType="fade">
         <View style={styles.confirmOverlay}>
           <View style={styles.confirmBox}>
-            <Text style={styles.confirmTitle}>Delete Payment?</Text>
-            <Text style={styles.confirmMsg}>This payment record will be permanently removed.</Text>
+            <Text style={styles.confirmTitle}>{t('payment_history.delete_title')}</Text>
+            <Text style={styles.confirmMsg}>{t('payment_history.delete_msg')}</Text>
             <View style={styles.confirmBtns}>
               <TouchableOpacity style={styles.confirmCancel} onPress={() => setShowDeleteConfirm(null)}>
-                <Text style={styles.confirmCancelText}>Cancel</Text>
+                <Text style={styles.confirmCancelText}>{t('common.cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.confirmDelete} onPress={() => handleDeletePayment(showDeleteConfirm!)}>
-                <Text style={styles.confirmDeleteText}>Delete</Text>
+                <Text style={styles.confirmDeleteText}>{t('common.delete')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -176,11 +179,11 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
         <View style={styles.headerInfo}>
-          <Text style={styles.headerTitle}>Payment History</Text>
+          <Text style={styles.headerTitle}>{t('payment_history.title')}</Text>
           <Text style={styles.headerSub}>{borrowerName}</Text>
         </View>
         <TouchableOpacity style={styles.addBtn} onPress={() => setShowAddPayment(true)}>
-          <Text style={styles.addBtnText}>+ Add</Text>
+          <Text style={styles.addBtnText}>{t('payment_history.add')}</Text>
         </TouchableOpacity>
       </View>
 
@@ -192,17 +195,17 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
           {/* Summary */}
           <View style={styles.summaryRow}>
             <View style={styles.summaryCard}>
-              <Text style={styles.summaryLabel}>Collected</Text>
-              <Text style={[styles.summaryValue, { color: COLORS.green }]}>₹{totalCollected.toLocaleString()}</Text>
+              <Text style={styles.summaryLabel}>{t('payment_history.collected')}</Text>
+              <Text style={[styles.summaryValue, { color: COLORS.green }]}>{sym}{totalCollected.toLocaleString()}</Text>
             </View>
             <View style={styles.summaryCard}>
-              <Text style={styles.summaryLabel}>Principal</Text>
-              <Text style={styles.summaryValue}>₹{loan?.principal?.toLocaleString() || 0}</Text>
+              <Text style={styles.summaryLabel}>{t('payment_history.principal')}</Text>
+              <Text style={styles.summaryValue}>{sym}{loan?.principal?.toLocaleString() || 0}</Text>
             </View>
             <View style={[styles.summaryCard, { borderColor: COLORS.red + '40' }]}>
-              <Text style={styles.summaryLabel}>Outstanding</Text>
+              <Text style={styles.summaryLabel}>{t('payment_history.outstanding')}</Text>
               <Text style={[styles.summaryValue, { color: outstanding > 0 ? COLORS.red : COLORS.green }]}>
-                ₹{outstanding.toLocaleString()}
+                {sym}{outstanding.toLocaleString()}
               </Text>
             </View>
           </View>
@@ -210,22 +213,22 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
           {/* Monthly interest reminder */}
           {monthlyInterest > 0 && loan?.status !== 'closed' && (
             <View style={styles.reminderCard}>
-              <Text style={styles.reminderText}>💰 Monthly interest due: </Text>
-              <Text style={styles.reminderAmount}>₹{monthlyInterest.toLocaleString()}</Text>
+              <Text style={styles.reminderText}>{t('payment_history.monthly_due')}</Text>
+              <Text style={styles.reminderAmount}>{sym}{monthlyInterest.toLocaleString()}</Text>
             </View>
           )}
 
           {/* Timeline */}
           <Text style={styles.sectionTitle}>
-            {payments.length === 0 ? 'No payments yet' : `${payments.length} Payment${payments.length > 1 ? 's' : ''}`}
+            {payments.length === 0 ? t('payment_history.no_payments') : t('payment_history.count', { count: payments.length })}
           </Text>
 
           {payments.length === 0 ? (
             <View style={styles.emptyState}>
               <Text style={styles.emptyIcon}>📭</Text>
-              <Text style={styles.emptyText}>No payments recorded yet</Text>
+              <Text style={styles.emptyText}>{t('payment_history.no_payments_recorded')}</Text>
               <TouchableOpacity style={styles.emptyBtn} onPress={() => setShowAddPayment(true)}>
-                <Text style={styles.emptyBtnText}>+ Record First Payment</Text>
+                <Text style={styles.emptyBtnText}>{t('payment_history.record_first')}</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -240,7 +243,7 @@ export default function PaymentHistoryScreen({ route, navigation }: any) {
                     <View style={styles.paymentCard}>
                       <View style={styles.paymentCardTop}>
                         <View>
-                          <Text style={styles.paymentAmount}>₹{payment.amount.toLocaleString()}</Text>
+                          <Text style={styles.paymentAmount}>{sym}{payment.amount.toLocaleString()}</Text>
                           <Text style={styles.paymentNote}>{payment.note || 'Payment'}</Text>
                         </View>
                         <View style={styles.paymentRight}>

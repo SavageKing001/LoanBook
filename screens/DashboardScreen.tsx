@@ -12,6 +12,8 @@ import UpgradeModal from '../components/UpgradeModal';
 import TabScreenWrapper from '../components/TabScreenWrapper';
 import { useTheme } from '../contexts/ThemeContext';
 import { classifyLoans, classificationBorderColor, LoanClassification } from '../utils/overdueUtils';
+import { formatAmount } from '../utils/currencyUtils';
+import { t } from '../utils/i18nUtils';
 
 if (Platform.OS === 'android') UIManager.setLayoutAnimationEnabledExperimental?.(true);
 
@@ -39,7 +41,7 @@ function fmtDate(s: string) {
 }
 function greet() {
   const h = new Date().getHours();
-  return h < 12 ? 'Good morning!' : h < 17 ? 'Good afternoon!' : 'Good evening!';
+  return h < 12 ? t('dashboard.greeting_morning') : h < 17 ? t('dashboard.greeting_afternoon') : t('dashboard.greeting_evening');
 }
 function monthLabel() {
   return new Date().toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
@@ -52,17 +54,16 @@ function ac(name: string) {
 
 function getStatusLabel(loan: any, cls: LoanClassification | undefined): { label: string; color: string } {
   if (cls) {
-    if (cls.classification === 'overdue')   return { label: 'Overdue',  color: '#EF4444' };
-    if (cls.classification === 'due_soon')  return { label: 'Due Soon', color: '#EAB308' };
-    if (cls.classification === 'completed') return { label: 'Closed',   color: '#888888' };
-    return { label: `Day ${daysSince(loan.start_date)}`, color: '#22C55E' };
+    if (cls.classification === 'overdue')   return { label: t('common.overdue'),  color: '#EF4444' };
+    if (cls.classification === 'due_soon')  return { label: t('common.due_soon'), color: '#EAB308' };
+    if (cls.classification === 'completed') return { label: t('common.closed'),   color: '#888888' };
+    return { label: t('loan_detail.active_status', { count: daysSince(loan.start_date) }), color: '#22C55E' };
   }
-  // fallback naive
-  if (loan.status === 'closed') return { label: 'Closed', color: '#888888' };
+  if (loan.status === 'closed') return { label: t('common.closed'), color: '#888888' };
   const d = daysSince(loan.start_date);
-  if (d > 30) return { label: 'Overdue', color: '#EF4444' };
-  if (d <= 7)  return { label: 'Due Soon', color: '#EAB308' };
-  return { label: `Day ${d}`, color: '#22C55E' };
+  if (d > 30) return { label: t('common.overdue'), color: '#EF4444' };
+  if (d <= 7)  return { label: t('common.due_soon'), color: '#EAB308' };
+  return { label: t('loan_detail.active_status', { count: d }), color: '#22C55E' };
 }
 
 export default function DashboardScreen({ navigation }: any) {
@@ -121,6 +122,8 @@ export default function DashboardScreen({ navigation }: any) {
   const dueSoonCount   = loans.filter(l => classifications[l.id]?.classification === 'due_soon').length;
   const closedCount    = loans.filter(l => l.status === 'closed').length;
   const totalOverdueAmt = overdueLoans.reduce((s, l) => s + (classifications[l.id]?.overdueAmount || 0), 0);
+  const activeCurrencies = [...new Set(active.map(l => l.currency || 'INR'))];
+  const hasMixedCurrencies = activeCurrencies.length > 1;
 
   const filteredLoans = loans.filter(l => {
     if (filterTab === 'Active')  return l.status !== 'closed';
@@ -169,9 +172,9 @@ export default function DashboardScreen({ navigation }: any) {
               onPress={() => setShowUpgrade(true)} activeOpacity={0.8}>
               <View style={s.limitRow}>
                 <Text style={[s.limitTxt, { color: T.gold }]}>
-                  {isAtLimit ? '🔒 Limit reached' : `📊 ${loanCount} / ${FREE_LOAN_LIMIT} loans used`}
+                  {isAtLimit ? t('dashboard.limit_reached') : t('dashboard.loans_used', { count: loanCount, total: FREE_LOAN_LIMIT })}
                 </Text>
-                <Text style={[s.limitCta, { color: T.gold }]}>Upgrade ›</Text>
+                <Text style={[s.limitCta, { color: T.gold }]}>{t('common.upgrade')}</Text>
               </View>
               <View style={[s.limitTrack, { backgroundColor: T.divider }]}>
                 <View style={[s.limitFill, { width: `${Math.min((loanCount / FREE_LOAN_LIMIT) * 100, 100)}%` as any,
@@ -190,10 +193,12 @@ export default function DashboardScreen({ navigation }: any) {
               <View style={s.overdueBannerAccent} />
               <View style={s.overdueBannerBody}>
                 <Text style={s.overdueBannerText}>
-                  ⚠️  {overdueLoans.length} loan{overdueLoans.length !== 1 ? 's' : ''} overdue
+                  {t('dashboard.overdue_count', { count: overdueLoans.length })}
                 </Text>
                 <Text style={s.overdueBannerSub}>
-                  {fmt(totalOverdueAmt)} total pending · tap to view
+                  {hasMixedCurrencies
+                    ? t('dashboard.total_pending_mixed', { amount: fmt(totalOverdueAmt) })
+                    : t('dashboard.total_pending', { amount: fmt(totalOverdueAmt) })}
                 </Text>
               </View>
               <Text style={s.overdueBannerArrow}>›</Text>
@@ -203,32 +208,36 @@ export default function DashboardScreen({ navigation }: any) {
           {/* Portfolio card */}
           <View style={[s.card, { backgroundColor: T.card, borderColor: T.cardBorder }]}>
             <View style={s.cardHdr}>
-              <Text style={[s.cardLbl, { color: T.textMuted }]}>Total Lent</Text>
+              <Text style={[s.cardLbl, { color: T.textMuted }]}>{t('dashboard.total_lent')}</Text>
               <Text style={[s.cardChv, { color: T.textMuted }]}>∧</Text>
             </View>
             <Text style={[s.balance, { color: T.text }]} numberOfLines={1} adjustsFontSizeToFit>{fmt(totalLent)}</Text>
-            <Text style={[s.balSub, { color: T.green }]}>+{fmt(totalMo)} / month</Text>
+            <Text style={[s.balSub, { color: T.green }]}>
+              {hasMixedCurrencies
+                ? t('dashboard.per_month_mixed', { amount: fmt(totalMo) })
+                : t('dashboard.per_month', { amount: fmt(totalMo) })}
+            </Text>
             <View style={[s.divider, { backgroundColor: T.divider }]} />
             <View style={s.progHdr}>
-              <Text style={[s.progLbl, { color: T.textMuted }]}>Collection target</Text>
+              <Text style={[s.progLbl, { color: T.textMuted }]}>{t('dashboard.collection_target')}</Text>
               <Text style={[s.progLbl, { color: T.textMuted }]}>{fmt(totalMo)}</Text>
             </View>
             <View style={[s.progTrack, { backgroundColor: T.iconBtnBg }]}>
               <View style={[s.progFill, { width: `${colPct}%` as any, backgroundColor: T.green }]} />
             </View>
-            <Text style={[s.progSub, { color: T.textMuted }]}>{fmt(collected)} collected this month</Text>
+            <Text style={[s.progSub, { color: T.textMuted }]}>{t('dashboard.collected_this_month', { amount: fmt(collected) })}</Text>
             <View style={s.cardBtns}>
               <TouchableOpacity style={[s.cardBtn, { backgroundColor: T.pillBg, borderColor: T.pillBorder }]}
                 activeOpacity={0.8}
                 onPress={() => { if (!isPro && isAtLimit) { setShowUpgrade(true); return; } navigation.navigate('AddLoan'); }}>
                 <Text style={[s.btnIcon, { color: T.text }]}>↙</Text>
-                <Text style={[s.btnTxt, { color: T.text }]}>Add Loan</Text>
+                <Text style={[s.btnTxt, { color: T.text }]}>{t('dashboard.add_loan')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[s.cardBtn, { backgroundColor: T.gold, borderColor: T.gold }]}
                 activeOpacity={0.8}
                 onPress={() => navigation.navigate('BorrowersTab' as never)}>
                 <Text style={[s.btnIcon, { color: '#000' }]}>↗</Text>
-                <Text style={[s.btnTxt, { color: '#000' }]}>Borrowers</Text>
+                <Text style={[s.btnTxt, { color: '#000' }]}>{t('dashboard.borrowers')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -237,30 +246,30 @@ export default function DashboardScreen({ navigation }: any) {
           <View style={[s.statsRow, { marginHorizontal: 20, marginBottom: 22 }]}>
             <View style={[s.statChip, { backgroundColor: T.card, borderColor: T.cardBorder }]}>
               <Text style={[s.statChipNum, { color: '#22C55E' }]}>{active.length}</Text>
-              <Text style={[s.statChipLbl, { color: T.textMuted }]}>Active</Text>
+              <Text style={[s.statChipLbl, { color: T.textMuted }]}>{t('common.active')}</Text>
             </View>
             <View style={[s.statChip, { backgroundColor: T.card, borderColor: T.cardBorder }]}>
               <Text style={[s.statChipNum, { color: '#EAB308' }]}>{dueSoonCount}</Text>
-              <Text style={[s.statChipLbl, { color: T.textMuted }]}>Due Soon</Text>
+              <Text style={[s.statChipLbl, { color: T.textMuted }]}>{t('common.due_soon')}</Text>
             </View>
             <View style={[s.statChip, { backgroundColor: '#1C0000', borderColor: '#EF444440' }]}>
               <Text style={[s.statChipNum, { color: '#EF4444' }]}>{overdueLoans.length}</Text>
-              <Text style={[s.statChipLbl, { color: '#EF444488' }]}>Overdue</Text>
+              <Text style={[s.statChipLbl, { color: '#EF444488' }]}>{t('common.overdue')}</Text>
             </View>
             <View style={[s.statChip, { backgroundColor: T.card, borderColor: T.cardBorder }]}>
               <Text style={[s.statChipNum, { color: T.textMuted }]}>{closedCount}</Text>
-              <Text style={[s.statChipLbl, { color: T.textMuted }]}>Closed</Text>
+              <Text style={[s.statChipLbl, { color: T.textMuted }]}>{t('common.closed')}</Text>
             </View>
           </View>
 
           {/* Quick Send — accordion */}
           <View style={s.section}>
             <TouchableOpacity style={s.secHdr} onPress={() => toggle('quick')} activeOpacity={0.7}>
-              <Text style={[s.secTitle, { color: T.text }]}>Quick Send</Text>
+              <Text style={[s.secTitle, { color: T.text }]}>{t('dashboard.quick_send')}</Text>
               <View style={s.secRight}>
                 {openSection === 'quick' && (
                   <TouchableOpacity onPress={() => navigation.navigate('BorrowersTab' as never)}>
-                    <Text style={[s.viewAll, { color: T.gold }]}>View All</Text>
+                    <Text style={[s.viewAll, { color: T.gold }]}>{t('common.view_all')}</Text>
                   </TouchableOpacity>
                 )}
                 <Text style={[s.chevron, { color: T.textMuted }, openSection === 'quick' && s.chevUp]}>⌄</Text>
@@ -275,7 +284,7 @@ export default function DashboardScreen({ navigation }: any) {
                     <View style={[s.plusH, { backgroundColor: T.text + 'AA' }]} />
                     <View style={[s.plusV, { backgroundColor: T.text + 'AA' }]} />
                   </View>
-                  <Text style={[s.qLabel, { color: T.textMuted }]}>Add</Text>
+                  <Text style={[s.qLabel, { color: T.textMuted }]}>{t('dashboard.add')}</Text>
                 </TouchableOpacity>
                 {quickList.map((loan, i) => {
                   const c = ac(loan.borrower_name);
@@ -299,7 +308,7 @@ export default function DashboardScreen({ navigation }: any) {
           <View style={s.sectionEdge}>
             <TouchableOpacity style={s.secHdrPad} onPress={() => toggle('recent')} activeOpacity={0.7}>
               <Text style={[s.secTitle, { color: T.text }]}>
-                Loans
+                {t('dashboard.loans')}
                 {filterTab !== 'All' && (
                   <Text style={[s.secTitleFilter, { color: T.gold }]}> · {filterTab}</Text>
                 )}
@@ -307,7 +316,7 @@ export default function DashboardScreen({ navigation }: any) {
               <View style={s.secRight}>
                 {openSection === 'recent' && (
                   <TouchableOpacity onPress={() => navigation.navigate('BorrowersTab' as never)}>
-                    <Text style={[s.viewAll, { color: T.gold }]}>View All</Text>
+                    <Text style={[s.viewAll, { color: T.gold }]}>{t('common.view_all')}</Text>
                   </TouchableOpacity>
                 )}
                 <Text style={[s.chevron, { color: T.textMuted }, openSection === 'recent' && s.chevUp]}>⌄</Text>
@@ -353,15 +362,15 @@ export default function DashboardScreen({ navigation }: any) {
                   <View style={s.empty}>
                     <Text style={s.emptyIcon}>📋</Text>
                     <Text style={[s.emptyTitle, { color: T.text }]}>
-                      {filterTab === 'All' ? 'No loans yet' : `No ${filterTab.toLowerCase()} loans`}
+                      {filterTab === 'All' ? t('dashboard.no_loans') : t('dashboard.no_filtered', { filter: filterTab.toLowerCase() })}
                     </Text>
                     <Text style={[s.emptyDesc, { color: T.textMuted }]}>
-                      {filterTab === 'All' ? 'Tap + to add your first loan' : 'Switch tabs to see other loans'}
+                      {filterTab === 'All' ? t('dashboard.tap_to_add') : t('dashboard.switch_tabs')}
                     </Text>
                     {filterTab === 'All' && (
                       <TouchableOpacity style={[s.emptyBtn, { backgroundColor: T.gold }]}
                         onPress={() => navigation.navigate('AddLoan')}>
-                        <Text style={s.emptyBtnTxt}>+ Add First Loan</Text>
+                        <Text style={s.emptyBtnTxt}>{t('dashboard.add_first_loan')}</Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -392,7 +401,7 @@ export default function DashboardScreen({ navigation }: any) {
                             <Text style={[s.actDate, { color: T.textMuted }]}>{fmtDate(loan.start_date)}</Text>
                           </View>
                           <View style={s.actRight}>
-                            <Text style={s.actAmt}>-{fmt(loan.principal)}</Text>
+                            <Text style={s.actAmt}>-{formatAmount(loan.principal, loan.currency || 'INR')}</Text>
                             <View style={[s.statusPill, { backgroundColor: color + '20' }]}>
                               <Text style={[s.statusTxt, { color }]}>{label}</Text>
                             </View>

@@ -1,7 +1,7 @@
 import React, { useState, useCallback } from 'react';
 import {
   StyleSheet, Text, View, ScrollView, ActivityIndicator,
-  TouchableOpacity, Dimensions,
+  TouchableOpacity, Dimensions, Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -16,6 +16,11 @@ import { getCurrentUser } from '../hooks/useCurrentUser';
 import HeaderBar from '../components/HeaderBar';
 import TabScreenWrapper from '../components/TabScreenWrapper';
 import { useTheme } from '../contexts/ThemeContext';
+import { useFreemium } from '../hooks/useFreemium';
+import UpgradeModal from '../components/UpgradeModal';
+import { exportLoansCSV } from '../utils/exportUtils';
+import { formatAmount, getCurrencySymbol } from '../utils/currencyUtils';
+import { t } from '../utils/i18nUtils';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 const CHART_OUTER_W = SCREEN_W - 64;  // card has 32px horizontal padding total
@@ -27,13 +32,6 @@ const PLOT_H = CHART_H - PAD.t - PAD.b;
 function calcMonthly(loan: any) {
   const rate = loan.rate_frequency === 'yearly' ? loan.interest_rate / 12 : loan.interest_rate;
   return (loan.principal * rate) / 100;
-}
-
-function formatAmount(n: number): string {
-  if (n >= 10000000) return `₹${(n / 10000000).toFixed(1)}Cr`;
-  if (n >= 100000)   return `₹${(n / 100000).toFixed(1)}L`;
-  if (n >= 1000)     return `₹${(n / 1000).toFixed(1)}K`;
-  return `₹${n.toLocaleString()}`;
 }
 
 function formatShort(n: number): string {
@@ -200,6 +198,10 @@ export default function ReportsScreen() {
   const [loans, setLoans] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [showUpgrade, setShowUpgrade] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const { isPro, upgradeToPro } = useFreemium();
 
   useFocusEffect(useCallback(() => {
     const load = async () => {
@@ -219,10 +221,28 @@ export default function ReportsScreen() {
     load();
   }, []));
 
+  const handleExportPress = () => {
+    if (!isPro) { setShowUpgrade(true); return; }
+    setShowExportModal(true);
+  };
+
+  const handleExportCSV = async () => {
+    setShowExportModal(false);
+    setExporting(true);
+    try {
+      await exportLoansCSV(loans, payments);
+    } catch (e) {
+      console.error('[ReportsScreen] exportCSV error:', e);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const activeLoans = loans.filter(l => l.status === 'active');
   const totalMonthlyInterest = activeLoans.reduce((s, l) => s + calcMonthly(l), 0);
   const totalCollected = payments.reduce((s, p) => s + p.amount, 0);
   const totalLent = activeLoans.reduce((s, l) => s + l.principal, 0);
+  const hasMixedCurrencies = new Set(activeLoans.map(l => l.currency || 'INR')).size > 1;
 
   // Build 6-month chart data
   const monthData = (() => {
@@ -246,7 +266,44 @@ export default function ReportsScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <TabScreenWrapper intense>
-      <HeaderBar title="Statistics" initials="?" />
+
+      <UpgradeModal
+        visible={showUpgrade}
+        reason="feature"
+        onClose={() => setShowUpgrade(false)}
+        onUpgrade={upgradeToPro}
+      />
+
+      {/* Export format picker */}
+      <Modal visible={showExportModal} transparent animationType="fade">
+        <View style={styles.exportOverlay}>
+          <View style={styles.exportBox}>
+            <Text style={styles.exportTitle}>{t('reports.export_title')}</Text>
+            <Text style={styles.exportSub}>{t('reports.export_sub')}</Text>
+            <TouchableOpacity style={styles.exportOption} onPress={handleExportCSV}>
+              <Text style={styles.exportOptionIcon}>📊</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.exportOptionTitle}>{t('reports.csv_title')}</Text>
+                <Text style={styles.exportOptionSub}>{t('reports.csv_sub')}</Text>
+              </View>
+              <Text style={styles.exportOptionArrow}>→</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.exportCancel} onPress={() => setShowExportModal(false)}>
+              <Text style={styles.exportCancelText}>{t('common.cancel')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <HeaderBar title={t('reports.title')} initials="?" />
+      <View style={styles.exportRow}>
+        <TouchableOpacity style={styles.exportBtn} onPress={handleExportPress} disabled={exporting}>
+          {exporting
+            ? <ActivityIndicator color={COLORS.gold} size="small" />
+            : <><Text style={styles.exportBtnText}>{t(exporting ? 'reports.exporting' : 'reports.export')}</Text></>}
+        </TouchableOpacity>
+      </View>
+
       {loading ? (
         <View style={styles.center}><ActivityIndicator color={T.gold} size="large" /></View>
       ) : (<>
@@ -257,9 +314,9 @@ export default function ReportsScreen() {
         {/* ── My Budget chart card ── */}
         <View style={styles.chartCard}>
           <View style={styles.chartCardHeader}>
-            <Text style={styles.chartCardTitle}>My Portfolio</Text>
+            <Text style={styles.chartCardTitle}>{t('reports.portfolio')}</Text>
             <View style={styles.periodPill}>
-              <Text style={styles.periodPillText}>Monthly ▾</Text>
+              <Text style={styles.periodPillText}>{t('reports.monthly_label')}</Text>
             </View>
           </View>
 
@@ -269,11 +326,11 @@ export default function ReportsScreen() {
           <View style={styles.legend}>
             <View style={styles.legendItem}>
               <View style={[styles.legendDot, { backgroundColor: COLORS.gold }]} />
-              <Text style={styles.legendLabel}>Expected</Text>
+              <Text style={styles.legendLabel}>{t('reports.expected')}</Text>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.legendDot, { backgroundColor: COLORS.green }]} />
-              <Text style={styles.legendLabel}>Collected</Text>
+              <Text style={styles.legendLabel}>{t('reports.collected_legend')}</Text>
             </View>
           </View>
         </View>
@@ -283,36 +340,39 @@ export default function ReportsScreen() {
           <View style={styles.statCard}>
             <Text style={styles.statCardIcon}>💰</Text>
             <Text style={styles.statCardValue}>{formatAmount(totalLent)}</Text>
-            <Text style={styles.statCardLabel}>Total Lent</Text>
+            <Text style={styles.statCardLabel}>{t('reports.total_lent')}{hasMixedCurrencies ? '*' : ''}</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statCardIcon}>📈</Text>
             <Text style={[styles.statCardValue, { color: COLORS.gold }]}>
               {formatAmount(totalMonthlyInterest)}
             </Text>
-            <Text style={styles.statCardLabel}>Monthly Interest</Text>
+            <Text style={styles.statCardLabel}>{t('reports.monthly_interest')}{hasMixedCurrencies ? '*' : ''}</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statCardIcon}>✅</Text>
             <Text style={[styles.statCardValue, { color: COLORS.green }]}>
               {formatAmount(totalCollected)}
             </Text>
-            <Text style={styles.statCardLabel}>Total Collected</Text>
+            <Text style={styles.statCardLabel}>{t('reports.total_collected')}{hasMixedCurrencies ? '*' : ''}</Text>
           </View>
         </View>
+        {hasMixedCurrencies && (
+          <Text style={styles.mixedCurrencyNote}>{t('reports.mixed_note')}</Text>
+        )}
 
         {/* ── Recent Transactions ── */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Recent Transactions</Text>
+            <Text style={styles.sectionTitle}>{t('reports.recent_transactions')}</Text>
             <TouchableOpacity>
-              <Text style={styles.viewAll}>View All</Text>
+              <Text style={styles.viewAll}>{t('reports.view_all')}</Text>
             </TouchableOpacity>
           </View>
 
           {recentPayments.length === 0 ? (
             <View style={styles.emptyTx}>
-              <Text style={styles.emptyTxText}>No payments recorded yet.</Text>
+              <Text style={styles.emptyTxText}>{t('reports.no_payments')}</Text>
             </View>
           ) : (
             <View style={styles.txList}>
@@ -334,7 +394,7 @@ export default function ReportsScreen() {
                         {p.payment_date ? formatDateTime(p.payment_date) : p.note || '—'}
                       </Text>
                     </View>
-                    <Text style={styles.txAmount}>+{formatAmount(p.amount)}</Text>
+                    <Text style={styles.txAmount}>+{formatAmount(p.amount, loans.find((l: any) => l.id === p.loan_id)?.currency || 'INR')}</Text>
                   </View>
                 );
               })}
@@ -345,10 +405,10 @@ export default function ReportsScreen() {
         {/* ── Loan list summary ── */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>All Loans</Text>
+            <Text style={styles.sectionTitle}>{t('reports.all_loans')}</Text>
           </View>
           {loans.length === 0 ? (
-            <Text style={styles.emptyTxText}>No loans yet.</Text>
+            <Text style={styles.emptyTxText}>{t('reports.no_loans')}</Text>
           ) : (
             <View style={styles.txList}>
               {loans.map((loan, i) => {
@@ -375,13 +435,13 @@ export default function ReportsScreen() {
                         {loan.borrower_name}
                       </Text>
                       <Text style={styles.txDate}>
-                        {formatAmount(loan.principal)} · {loan.interest_rate}%
-                        · {formatAmount(collected)} collected
+                        {formatAmount(loan.principal, loan.currency || 'INR')} · {loan.interest_rate}%
+                        · {formatAmount(collected, loan.currency || 'INR')} collected
                       </Text>
                     </View>
                     <View style={styles.txRight}>
                       <Text style={[styles.txAmount, { color: COLORS.gold }]}>
-                        {formatAmount(monthly)}/mo
+                        {formatAmount(monthly, loan.currency || 'INR')}/mo
                       </Text>
                       <View style={[styles.statusDot,
                         { backgroundColor: loan.status === 'active' ? COLORS.green : COLORS.muted }]} />
@@ -406,6 +466,39 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   container: { flex: 1, backgroundColor: 'transparent' },
   scrollContent: { paddingHorizontal: 20, paddingBottom: 20 },
+
+  // Export row
+  exportRow: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 16, marginBottom: 8 },
+  exportBtn: {
+    paddingHorizontal: 14, paddingVertical: 7,
+    backgroundColor: COLORS.gold + '22', borderRadius: 10,
+    borderWidth: 1, borderColor: COLORS.gold + '55',
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+  },
+  exportBtnText: { color: COLORS.gold, fontSize: 13, fontWeight: '700' },
+
+  // Export modal
+  exportOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'flex-end', padding: 16 },
+  exportBox: {
+    backgroundColor: '#111111', borderRadius: 22, padding: 24,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)',
+  },
+  exportTitle: { color: COLORS.white, fontSize: 18, fontWeight: '800', marginBottom: 4 },
+  exportSub: { color: COLORS.muted, fontSize: 13, marginBottom: 20 },
+  exportOption: {
+    flexDirection: 'row', alignItems: 'center', gap: 14,
+    backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 14,
+    padding: 16, marginBottom: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)',
+  },
+  exportOptionIcon: { fontSize: 26 },
+  exportOptionTitle: { color: COLORS.white, fontSize: 15, fontWeight: '700', marginBottom: 2 },
+  exportOptionSub: { color: COLORS.muted, fontSize: 12 },
+  exportOptionArrow: { color: COLORS.gold, fontSize: 18, fontWeight: '700' },
+  exportCancel: {
+    alignItems: 'center', paddingVertical: 14, marginTop: 4,
+    backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 14,
+  },
+  exportCancelText: { color: COLORS.muted, fontSize: 15, fontWeight: '600' },
 
   // Chart card — glassmorphism
   chartCard: {
@@ -487,4 +580,5 @@ const styles = StyleSheet.create({
 
   emptyTx: { paddingVertical: 20 },
   emptyTxText: { color: COLORS.muted, fontSize: 13, textAlign: 'center' },
+  mixedCurrencyNote: { color: COLORS.muted, fontSize: 10, textAlign: 'center', marginBottom: 14, marginTop: -6 },
 });

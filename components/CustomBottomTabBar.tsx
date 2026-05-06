@@ -4,23 +4,22 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useTheme } from '../contexts/ThemeContext';
+import { t } from '../utils/i18nUtils';
 
 const GOLD = '#D4A843';
 
 const TAB_ICONS: Record<string, string> = {
   HomeTab:      '⌂',
   BorrowersTab: '◎',
-  CalendarTab:  '◫',
   ReportsTab:   '▦',
   SettingsTab:  '•••',
 };
 
-const TAB_LABELS: Record<string, string> = {
-  HomeTab:      'Home',
-  BorrowersTab: 'Borrowers',
-  CalendarTab:  'Calendar',
-  ReportsTab:   'Reports',
-  SettingsTab:  'More',
+const TAB_LABEL_KEYS: Record<string, string> = {
+  HomeTab:      'nav.home',
+  BorrowersTab: 'nav.borrowers',
+  ReportsTab:   'nav.reports',
+  SettingsTab:  'nav.more',
 };
 
 function FABButton() {
@@ -67,8 +66,8 @@ export default function CustomBottomTabBar({ state, descriptors, navigation }: B
             }
           };
 
-          const icon  = TAB_ICONS[route.name]  || '○';
-          const label = TAB_LABELS[route.name] || route.name.replace('Tab', '');
+          const icon  = TAB_ICONS[route.name] || '○';
+          const label = TAB_LABEL_KEYS[route.name] ? t(TAB_LABEL_KEYS[route.name]) : route.name.replace('Tab', '');
 
           return (
             <TouchableOpacity

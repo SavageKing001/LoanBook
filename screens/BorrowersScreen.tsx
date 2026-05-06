@@ -11,6 +11,8 @@ import HeaderBar from '../components/HeaderBar';
 import TabScreenWrapper from '../components/TabScreenWrapper';
 import { useTheme } from '../contexts/ThemeContext';
 import { classifyLoans } from '../utils/overdueUtils';
+import { formatAmount } from '../utils/currencyUtils';
+import { t } from '../utils/i18nUtils';
 
 function calcMonthly(loan: any) {
   const rate = loan.rate_frequency === 'yearly' ? loan.interest_rate / 12 : loan.interest_rate;
@@ -19,13 +21,6 @@ function calcMonthly(loan: any) {
 
 function initials(name: string) {
   return name.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
-}
-
-function formatAmount(amount: number): string {
-  if (amount >= 10000000) return `₹${(amount / 10000000).toFixed(1)}Cr`;
-  if (amount >= 100000)   return `₹${(amount / 100000).toFixed(1)}L`;
-  if (amount >= 1000)     return `₹${(amount / 1000).toFixed(1)}K`;
-  return `₹${amount.toLocaleString()}`;
 }
 
 const AVATAR_PALETTE = [
@@ -133,7 +128,7 @@ export default function BorrowersScreen({ navigation }: any) {
   return (
     <SafeAreaView style={s.safe}>
       <TabScreenWrapper intense>
-        <HeaderBar title="Borrowers" initials="?" />
+        <HeaderBar title={t('borrowers.title')} initials="?" />
 
         {loading ? (
           <View style={s.center}>
@@ -148,29 +143,29 @@ export default function BorrowersScreen({ navigation }: any) {
             {/* Summary card */}
             <View style={[s.summaryCard, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
               <View style={s.summaryCardHeader}>
-                <Text style={[s.summaryCardLabel, { color: T.textMuted }]}>Portfolio Overview</Text>
+                <Text style={[s.summaryCardLabel, { color: T.textMuted }]}>{t('borrowers.portfolio')}</Text>
                 <View style={[s.borrowerCountPill, { backgroundColor: T.gold + '22', borderColor: T.gold + '44' }]}>
                   <Text style={[s.borrowerCountText, { color: T.gold }]}>
-                    {borrowers.length} borrower{borrowers.length !== 1 ? 's' : ''}
+                    {t('borrowers.borrower_count', { count: borrowers.length })}
                   </Text>
                 </View>
               </View>
               <Text style={[s.summaryBigValue, { color: T.text }]}>{formatAmount(totalLent)}</Text>
-              <Text style={[s.summaryGrowth, { color: T.green }]}>+{formatAmount(totalMonthly)} expected / month</Text>
+              <Text style={[s.summaryGrowth, { color: T.green }]}>{t('borrowers.expected_monthly', { amount: formatAmount(totalMonthly) })}</Text>
               <View style={[s.summaryStatsRow, { backgroundColor: 'rgba(0,0,0,0.25)' }]}>
                 <View style={s.summaryStat}>
                   <Text style={[s.summaryStatValue, { color: T.text }]}>{totalActive}</Text>
-                  <Text style={[s.summaryStatLabel, { color: T.textMuted }]}>Active Loans</Text>
+                  <Text style={[s.summaryStatLabel, { color: T.textMuted }]}>{t('borrowers.active_loans')}</Text>
                 </View>
                 <View style={[s.summaryStatDivider, { backgroundColor: T.divider }]} />
                 <View style={s.summaryStat}>
                   <Text style={[s.summaryStatValue, { color: T.text }]}>{borrowers.length}</Text>
-                  <Text style={[s.summaryStatLabel, { color: T.textMuted }]}>Borrowers</Text>
+                  <Text style={[s.summaryStatLabel, { color: T.textMuted }]}>{t('borrowers.borrowers_stat')}</Text>
                 </View>
                 <View style={[s.summaryStatDivider, { backgroundColor: T.divider }]} />
                 <View style={s.summaryStat}>
                   <Text style={[s.summaryStatValue, { color: T.gold }]}>{formatAmount(totalMonthly)}</Text>
-                  <Text style={[s.summaryStatLabel, { color: T.textMuted }]}>Per Month</Text>
+                  <Text style={[s.summaryStatLabel, { color: T.textMuted }]}>{t('borrowers.per_month')}</Text>
                 </View>
               </View>
             </View>
@@ -179,7 +174,7 @@ export default function BorrowersScreen({ navigation }: any) {
             {borrowers.length > 0 && (
               <View style={s.section}>
                 <View style={s.sectionHeader}>
-                  <Text style={[s.sectionTitle, { color: T.text }]}>Quick Access</Text>
+                  <Text style={[s.sectionTitle, { color: T.text }]}>{t('borrowers.quick_access')}</Text>
                 </View>
                 <ScrollView
                   horizontal
@@ -208,7 +203,7 @@ export default function BorrowersScreen({ navigation }: any) {
               <Text style={s.searchIcon}>🔍</Text>
               <TextInput
                 style={[s.searchInput, { color: T.text }]}
-                placeholder="Search borrowers..."
+                placeholder={t('borrowers.search_placeholder')}
                 placeholderTextColor={T.textMuted}
                 value={search}
                 onChangeText={setSearch}
@@ -224,7 +219,7 @@ export default function BorrowersScreen({ navigation }: any) {
             <View style={[s.tabBar, { borderBottomColor: T.cardBorder }]}>
               <View style={s.tabItem}>
                 <View style={s.tabLabelRow}>
-                  <Text style={[s.tabLabelActive, { color: T.text }]}>All</Text>
+                  <Text style={[s.tabLabelActive, { color: T.text }]}>{t('borrowers.all')}</Text>
                   <View style={[s.tabBadgeActive, { backgroundColor: T.gold }]}>
                     <Text style={s.tabBadgeTextActive}>{filtered.length}</Text>
                   </View>
@@ -234,7 +229,7 @@ export default function BorrowersScreen({ navigation }: any) {
               {totalActive > 0 && (
                 <View style={[s.tabItem, { marginLeft: 24 }]}>
                   <View style={s.tabLabelRow}>
-                    <Text style={[s.tabLabel, { color: T.textMuted }]}>Active</Text>
+                    <Text style={[s.tabLabel, { color: T.textMuted }]}>{t('common.active')}</Text>
                     <View style={[s.tabBadge, { backgroundColor: T.card, borderColor: T.cardBorder }]}>
                       <Text style={[s.tabBadgeText, { color: T.textMuted }]}>{totalActive}</Text>
                     </View>
@@ -248,10 +243,10 @@ export default function BorrowersScreen({ navigation }: any) {
               <View style={s.emptyState}>
                 <Text style={s.emptyIcon}>{search ? '🔍' : '👥'}</Text>
                 <Text style={[s.emptyTitle, { color: T.text }]}>
-                  {search ? `No results for "${search}"` : 'No borrowers yet'}
+                  {search ? t('borrowers.no_results', { query: search }) : t('borrowers.no_borrowers')}
                 </Text>
                 <Text style={[s.emptyDesc, { color: T.textMuted }]}>
-                  {search ? 'Try a different name or phone' : 'Borrowers appear once you add loans'}
+                  {search ? t('borrowers.try_different') : t('borrowers.no_borrowers_desc')}
                 </Text>
               </View>
             ) : (
@@ -259,6 +254,9 @@ export default function BorrowersScreen({ navigation }: any) {
                 {filtered.map((b, i) => {
                   const color = avatarColor(b.name);
                   const isLast = i === filtered.length - 1;
+                  const activeLoanCurrencies = [...new Set(b.loans.filter((l: any) => l.status !== 'closed').map((l: any) => l.currency || 'INR'))];
+                  const displayCurrency = activeLoanCurrencies.length === 1 ? activeLoanCurrencies[0] : 'INR';
+                  const isMixedCurrency = activeLoanCurrencies.length > 1;
                   return (
                     <TouchableOpacity
                       key={i}
@@ -272,27 +270,27 @@ export default function BorrowersScreen({ navigation }: any) {
                       <View style={s.borrowerInfo}>
                         <Text style={[s.borrowerName, { color: T.text }]} numberOfLines={1}>{b.name}</Text>
                         <Text style={[s.borrowerSub, { color: T.textMuted }]} numberOfLines={1}>
-                          {b.phone || (b.activeLoans > 0 ? `${formatAmount(b.totalPrincipal)} lent` : 'No active loans')}
+                          {b.phone || (b.activeLoans > 0 ? (isMixedCurrency ? t('borrowers.mixed_currencies') : `${formatAmount(b.totalPrincipal, displayCurrency)} lent`) : t('borrowers.no_active'))}
                         </Text>
                       </View>
                       <View style={s.borrowerRight}>
                         {b.totalMonthly > 0 && (
-                          <Text style={[s.borrowerAmount, { color: T.gold }]}>{formatAmount(b.totalMonthly)}/mo</Text>
+                          <Text style={[s.borrowerAmount, { color: T.gold }]}>{formatAmount(b.totalMonthly, displayCurrency)}{isMixedCurrency ? '*' : ''}/mo</Text>
                         )}
                         <View style={s.badgeRow}>
                           {b.overdueCount > 0 && (
                             <View style={[s.overdueBadge, { backgroundColor: '#1C000088', borderColor: '#EF444455' }]}>
-                              <Text style={[s.overdueBadgeText, { color: '#EF4444' }]}>{b.overdueCount} overdue</Text>
+                              <Text style={[s.overdueBadgeText, { color: '#EF4444' }]}>{t('borrowers.overdue_badge', { count: b.overdueCount })}</Text>
                             </View>
                           )}
                           {b.activeLoans > 0 && (
                             <View style={[s.activeBadge, { backgroundColor: T.green + '18', borderColor: T.green + '44' }]}>
-                              <Text style={[s.activeBadgeText, { color: T.green }]}>{b.activeLoans} active</Text>
+                              <Text style={[s.activeBadgeText, { color: T.green }]}>{t('borrowers.active_badge', { count: b.activeLoans })}</Text>
                             </View>
                           )}
                           {b.closedLoans > 0 && b.activeLoans === 0 && (
                             <View style={[s.closedBadge, { backgroundColor: T.iconBtnBg }]}>
-                              <Text style={[s.closedBadgeText, { color: T.textMuted }]}>Closed</Text>
+                              <Text style={[s.closedBadgeText, { color: T.textMuted }]}>{t('common.closed')}</Text>
                             </View>
                           )}
                         </View>

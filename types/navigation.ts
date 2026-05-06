@@ -12,7 +12,6 @@ export type TabsParamList = {
   HomeTab: undefined;
   BorrowersTab: undefined;
   AddLoanTab: undefined;
-  CalendarTab: undefined;
   ReportsTab: undefined;
   SettingsTab: undefined;
 };
@@ -23,7 +22,7 @@ export type AppStackParamList = {
   LoanDetail: { loan: any };
   EditLoan: { loan: any };
   PaymentHistory: { loanId: string; borrowerName: string };
-  PaymentSchedule: { loanId: string; borrowerName: string };
+  PaymentSchedule: { loanId: string; borrowerName: string; currency?: string };
 };
 
 export type RootStackNav<T extends keyof RootStackParamList> = StackNavigationProp<RootStackParamList, T>;

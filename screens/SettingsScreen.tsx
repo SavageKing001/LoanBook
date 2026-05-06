@@ -6,6 +6,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { scheduleOverdueNotifications, cancelAllNotifications } from '../utils/notificationUtils';
+import { CURRENCIES, getCurrencySymbol } from '../utils/currencyUtils';
+import { t, LANGUAGES } from '../utils/i18nUtils';
+import { useLanguage } from '../contexts/LanguageContext';
 import { useFocusEffect } from '@react-navigation/native';
 import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
@@ -25,7 +28,7 @@ function ConfirmModal({ visible, title, message, confirmText, confirmDanger, onC
           <Text style={[styles.confirmMessage, { color: T.textMuted }]}>{message}</Text>
           <View style={styles.confirmBtns}>
             <TouchableOpacity style={[styles.confirmCancelBtn, { borderColor: T.cardBorder }]} onPress={onCancel}>
-              <Text style={[styles.confirmCancelText, { color: T.textMuted }]}>Cancel</Text>
+              <Text style={[styles.confirmCancelText, { color: T.textMuted }]}>{t('common.cancel')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.confirmOkBtn, confirmDanger && styles.confirmDangerBtn]}
@@ -69,6 +72,8 @@ function SettingRow({ icon, label, value, onPress, danger, rightElement }: any) 
 
 export default function SettingsScreen({ navigation }: any) {
   const { isDark, toggle: toggleTheme, theme: T } = useTheme();
+  const { currentLanguage, changeLanguage } = useLanguage();
+  const [showLanguagePicker, setShowLanguagePicker] = useState(false);
   const [userName, setUserName] = useState('');
   const [userEmail, setUserEmail] = useState('');
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -77,6 +82,8 @@ export default function SettingsScreen({ navigation }: any) {
   const [notifInterest, setNotifInterest] = useState(true);
   const [notifOverdue, setNotifOverdue] = useState(true);
   const [notifWeekly, setNotifWeekly] = useState(false);
+  const [defaultCurrency, setDefaultCurrency] = useState('INR');
+  const [showCurrencyPicker, setShowCurrencyPicker] = useState(false);
 
   const { isPro, loanCount, isAtLimit, upgradeToPro, refresh: refreshFreemium } = useFreemium();
   const [showUpgrade, setShowUpgrade] = useState(false);
@@ -92,11 +99,13 @@ export default function SettingsScreen({ navigation }: any) {
       const ni = await AsyncStorage.getItem('notif_interest');
       const no = await AsyncStorage.getItem('notif_overdue');
       const nw = await AsyncStorage.getItem('notif_weekly');
+      const dc = await AsyncStorage.getItem('default_currency');
       setUserName(name);
       setUserEmail(u?.email || '');
       if (ni !== null) setNotifInterest(ni === 'true');
       if (no !== null) setNotifOverdue(no === 'true');
       if (nw !== null) setNotifWeekly(nw === 'true');
+      if (dc !== null) setDefaultCurrency(dc);
     };
     load();
     refreshFreemium();
@@ -148,18 +157,18 @@ export default function SettingsScreen({ navigation }: any) {
     <SafeAreaView style={styles.safe}>
       <ConfirmModal
         visible={showLogoutConfirm}
-        title="Log Out"
-        message="Are you sure you want to log out of LoanBook?"
-        confirmText="Log Out"
+        title={t('settings.logout_title')}
+        message={t('settings.logout_msg')}
+        confirmText={t('settings.logout_btn')}
         confirmDanger
         onConfirm={doLogout}
         onCancel={() => setShowLogoutConfirm(false)}
       />
       <ConfirmModal
         visible={showDeleteConfirm}
-        title="Delete Account"
-        message="This will permanently delete your account and all local data. Your Supabase data will remain. This cannot be undone."
-        confirmText="Delete"
+        title={t('settings.delete_title')}
+        message={t('settings.delete_msg')}
+        confirmText={t('settings.delete_btn')}
         confirmDanger
         onConfirm={doDeleteAccount}
         onCancel={() => setShowDeleteConfirm(false)}
@@ -172,8 +181,59 @@ export default function SettingsScreen({ navigation }: any) {
         reason="feature"
       />
 
+      <Modal visible={showCurrencyPicker} transparent animationType="slide">
+        <TouchableOpacity
+          style={styles.currencyOverlay}
+          activeOpacity={1}
+          onPress={() => setShowCurrencyPicker(false)}
+        >
+          <View style={[styles.currencySheet, { backgroundColor: T.cardSolid, borderColor: T.cardBorder }]}>
+            <Text style={[styles.currencySheetTitle, { color: T.text }]}>{t('settings.default_currency')}</Text>
+            {CURRENCIES.map(cur => (
+              <TouchableOpacity
+                key={cur.code}
+                style={[styles.currencyRow, { borderBottomColor: T.divider }, defaultCurrency === cur.code && { backgroundColor: T.gold + '18' }]}
+                onPress={async () => {
+                  setDefaultCurrency(cur.code);
+                  await AsyncStorage.setItem('default_currency', cur.code);
+                  setShowCurrencyPicker(false);
+                }}
+              >
+                <Text style={[styles.currencySymbol, { color: defaultCurrency === cur.code ? T.gold : T.text }]}>{cur.symbol}</Text>
+                <Text style={[styles.currencyCode, { color: T.text }]}>{cur.code}</Text>
+                <Text style={[styles.currencyName, { color: T.textMuted }]}>{cur.name}</Text>
+                {defaultCurrency === cur.code && <Text style={[styles.currencyCheck, { color: T.gold }]}>✓</Text>}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      <Modal visible={showLanguagePicker} transparent animationType="slide">
+        <TouchableOpacity
+          style={styles.currencyOverlay}
+          activeOpacity={1}
+          onPress={() => setShowLanguagePicker(false)}
+        >
+          <View style={[styles.currencySheet, { backgroundColor: T.cardSolid, borderColor: T.cardBorder }]}>
+            <Text style={[styles.currencySheetTitle, { color: T.text }]}>{t('settings.select_language')}</Text>
+            {LANGUAGES.map(lang => (
+              <TouchableOpacity
+                key={lang.code}
+                style={[styles.currencyRow, { borderBottomColor: T.divider }, currentLanguage === lang.code && { backgroundColor: T.gold + '18' }]}
+                onPress={() => { changeLanguage(lang.code); setShowLanguagePicker(false); }}
+              >
+                <Text style={[styles.currencyCode, { color: currentLanguage === lang.code ? T.gold : T.text }]}>{lang.code.toUpperCase()}</Text>
+                <Text style={[styles.currencyName, { color: T.text }]}>{lang.native}</Text>
+                {currentLanguage === lang.code && <Text style={[styles.currencyCheck, { color: T.gold }]}>✓</Text>}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
       <TabScreenWrapper intense>
-        <HeaderBar title="Settings" initials={initials} />
+        <HeaderBar title={t('settings.title')} initials={initials} />
 
         <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
 
@@ -201,8 +261,8 @@ export default function SettingsScreen({ navigation }: any) {
           {!isPro && (
             <TouchableOpacity style={[styles.upgradeCard, { borderColor: T.gold + '60' }]} activeOpacity={0.85} onPress={() => setShowUpgrade(true)}>
               <View style={{ flex: 1 }}>
-                <Text style={[styles.upgradeTitle, { color: T.gold }]}>⭐ Upgrade to LoanBook Pro</Text>
-                <Text style={[styles.upgradeDesc, { color: T.textMuted }]}>Unlimited loans • PDF export • WhatsApp reminders</Text>
+                <Text style={[styles.upgradeTitle, { color: T.gold }]}>{t('settings.upgrade_title')}</Text>
+                <Text style={[styles.upgradeDesc, { color: T.textMuted }]}>{t('settings.upgrade_desc')}</Text>
                 <View style={[styles.upgradeProgressTrack, { backgroundColor: T.divider, marginTop: 10 }]}>
                   <View style={[styles.upgradeProgressFill, {
                     width: `${Math.min((loanCount / FREE_LOAN_LIMIT) * 100, 100)}%` as any,
@@ -210,7 +270,7 @@ export default function SettingsScreen({ navigation }: any) {
                   }]} />
                 </View>
                 <Text style={[styles.upgradeProgressLabel, { color: T.textMuted }]}>
-                  {loanCount} / {FREE_LOAN_LIMIT} loans used
+                  {t('settings.loans_used', { count: loanCount, total: FREE_LOAN_LIMIT })}
                 </Text>
               </View>
               <View style={styles.upgradePrice}>
@@ -220,20 +280,20 @@ export default function SettingsScreen({ navigation }: any) {
             </TouchableOpacity>
           )}
 
-          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>ACCOUNT</Text>
+          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>{t('settings.account')}</Text>
           <View style={[styles.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
-            <SettingRow icon="👤" label="Name" value={userName || '—'} />
+            <SettingRow icon="👤" label={t('settings.name')} value={userName || '—'} />
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
-            <SettingRow icon="📧" label="Email" value={userEmail || '—'} />
+            <SettingRow icon="📧" label={t('settings.email')} value={userEmail || '—'} />
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
-            <SettingRow icon="🔑" label="Change PIN / Password" onPress={() => {}} />
+            <SettingRow icon="🔑" label={t('settings.change_pin')} onPress={() => {}} />
           </View>
 
-          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>APPEARANCE</Text>
+          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>{t('settings.appearance')}</Text>
           <View style={[styles.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
             <SettingRow
               icon={isDark ? '🌙' : '☀️'}
-              label={isDark ? 'Dark Mode' : 'Light Mode'}
+              label={isDark ? t('settings.dark_mode') : t('settings.light_mode')}
               rightElement={
                 <Switch
                   value={isDark}
@@ -243,13 +303,27 @@ export default function SettingsScreen({ navigation }: any) {
                 />
               }
             />
+            <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
+            <SettingRow
+              icon="💱"
+              label={t('settings.default_currency')}
+              value={`${getCurrencySymbol(defaultCurrency)} ${defaultCurrency}`}
+              onPress={() => setShowCurrencyPicker(true)}
+            />
+            <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
+            <SettingRow
+              icon="🌐"
+              label={t('settings.language')}
+              value={LANGUAGES.find(l => l.code === currentLanguage)?.native ?? 'English'}
+              onPress={() => setShowLanguagePicker(true)}
+            />
           </View>
 
-          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>NOTIFICATIONS</Text>
+          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>{t('settings.notifications')}</Text>
           <View style={[styles.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
             <SettingRow
               icon="💰"
-              label="Interest Due Reminders"
+              label={t('settings.interest_reminders')}
               rightElement={
                 <Switch
                   value={notifInterest}
@@ -262,7 +336,7 @@ export default function SettingsScreen({ navigation }: any) {
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
             <SettingRow
               icon="⚠️"
-              label="Overdue Loan Alerts"
+              label={t('settings.overdue_alerts')}
               rightElement={
                 <Switch
                   value={notifOverdue}
@@ -275,7 +349,7 @@ export default function SettingsScreen({ navigation }: any) {
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
             <SettingRow
               icon="📊"
-              label="Weekly Summary"
+              label={t('settings.weekly_summary')}
               rightElement={
                 <Switch
                   value={notifWeekly}
@@ -287,41 +361,41 @@ export default function SettingsScreen({ navigation }: any) {
             />
           </View>
 
-          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>DATA & PRIVACY</Text>
+          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>{t('settings.data_privacy')}</Text>
           <View style={[styles.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
-            <SettingRow icon="📤" label="Export All Data (CSV)" onPress={() => {}} />
+            <SettingRow icon="📤" label={t('settings.export_csv')} onPress={() => {}} />
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
-            <SettingRow icon="☁️" label="Backup to Cloud" onPress={() => {}} />
+            <SettingRow icon="☁️" label={t('settings.backup_cloud')} onPress={() => {}} />
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
-            <SettingRow icon="🔒" label="Privacy Policy" onPress={() => {}} />
+            <SettingRow icon="🔒" label={t('settings.privacy_policy')} onPress={() => {}} />
           </View>
 
-          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>SUPPORT</Text>
+          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>{t('settings.support')}</Text>
           <View style={[styles.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
-            <SettingRow icon="💬" label="Chat with Support" onPress={() => {}} />
+            <SettingRow icon="💬" label={t('settings.chat_support')} onPress={() => {}} />
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
-            <SettingRow icon="⭐" label="Rate LoanBook" onPress={() => {}} />
+            <SettingRow icon="⭐" label={t('settings.rate_app')} onPress={() => {}} />
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
-            <SettingRow icon="📢" label="Share with Friends" onPress={() => {}} />
+            <SettingRow icon="📢" label={t('settings.share_friends')} onPress={() => {}} />
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
-            <SettingRow icon="📋" label="Terms of Service" onPress={() => {}} />
+            <SettingRow icon="📋" label={t('settings.terms')} onPress={() => {}} />
           </View>
 
-          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>APP</Text>
+          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>{t('settings.app')}</Text>
           <View style={[styles.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
-            <SettingRow icon="📱" label="Version" value="1.0.0 (Beta)" />
+            <SettingRow icon="📱" label={t('settings.version')} value={t('settings.version_number')} />
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
-            <SettingRow icon="🔄" label="Check for Updates" onPress={() => {}} />
+            <SettingRow icon="🔄" label={t('settings.check_updates')} onPress={() => {}} />
           </View>
 
-          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>ACCOUNT ACTIONS</Text>
+          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>{t('settings.account_actions')}</Text>
           <View style={[styles.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
-            <SettingRow icon="🚪" label="Log Out" danger onPress={() => setShowLogoutConfirm(true)} />
+            <SettingRow icon="🚪" label={t('settings.logout')} danger onPress={() => setShowLogoutConfirm(true)} />
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
-            <SettingRow icon="🗑️" label="Delete Account" danger onPress={() => setShowDeleteConfirm(true)} />
+            <SettingRow icon="🗑️" label={t('settings.delete_account')} danger onPress={() => setShowDeleteConfirm(true)} />
           </View>
 
-          <Text style={[styles.footer, { color: T.textMuted }]}>LoanBook • Made with ❤️ for informal lenders</Text>
+          <Text style={[styles.footer, { color: T.textMuted }]}>{t('settings.footer')}</Text>
           <View style={{ height: 40 }} />
         </ScrollView>
       </TabScreenWrapper>
@@ -368,6 +442,14 @@ const styles = StyleSheet.create({
   rowChevron: { fontSize: 20 },
 
   footer: { fontSize: 12, textAlign: 'center', marginTop: 4 },
+  currencyOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
+  currencySheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, borderWidth: 1 },
+  currencySheetTitle: { fontSize: 16, fontWeight: '700', marginBottom: 16, textAlign: 'center' },
+  currencyRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14, borderBottomWidth: 1 },
+  currencySymbol: { fontSize: 18, fontWeight: '700', width: 30, textAlign: 'center' },
+  currencyCode: { fontSize: 14, fontWeight: '700', width: 40 },
+  currencyName: { flex: 1, fontSize: 14 },
+  currencyCheck: { fontSize: 16, fontWeight: '800' },
 
   confirmOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   confirmBox: { borderRadius: 20, padding: 24, width: '100%', borderWidth: 1 },

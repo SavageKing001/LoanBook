@@ -9,6 +9,8 @@ import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
 import { getCurrentUser } from '../hooks/useCurrentUser';
 import { syncScheduleStatus } from '../utils/scheduleUtils';
+import { getCurrencySymbol } from '../utils/currencyUtils';
+import { t } from '../utils/i18nUtils';
 import type { AppStackNav, AppStackRoute } from '../types/navigation';
 
 type Props = {
@@ -25,12 +27,12 @@ const STATUS_COLOR: Record<InstallmentStatus, string> = {
   pending: COLORS.muted,
 };
 
-const STATUS_LABEL: Record<InstallmentStatus, string> = {
-  paid:    'Paid',
-  partial: 'Partial',
-  overdue: 'Overdue',
-  pending: 'Pending',
-};
+function getStatusLabel(status: InstallmentStatus): string {
+  if (status === 'paid')    return t('payment_schedule.paid_label');
+  if (status === 'partial') return t('payment_schedule.partial_label');
+  if (status === 'overdue') return t('payment_schedule.overdue_label');
+  return t('payment_schedule.pending_label');
+}
 
 function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString('en-GB', {
@@ -39,7 +41,8 @@ function formatDate(dateStr: string): string {
 }
 
 export default function PaymentScheduleScreen({ navigation, route }: Props) {
-  const { loanId, borrowerName } = route.params;
+  const { loanId, borrowerName, currency = 'INR' } = route.params;
+  const sym = getCurrencySymbol(currency);
   const [schedule, setSchedule] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -108,16 +111,16 @@ export default function PaymentScheduleScreen({ navigation, route }: Props) {
             <Text style={styles.dueDate}>{formatDate(item.due_date)}</Text>
             {showBreakdown && (
               <Text style={styles.breakdown}>
-                P: ₹{Number(item.principal_component).toLocaleString()}{'  '}
-                I: ₹{Number(item.interest_component).toLocaleString()}
+                P: {sym}{Number(item.principal_component).toLocaleString()}{'  '}
+                I: {sym}{Number(item.interest_component).toLocaleString()}
               </Text>
             )}
           </View>
           <View style={styles.cardRight}>
-            <Text style={styles.amount}>₹{Number(item.expected_amount).toLocaleString()}</Text>
+            <Text style={styles.amount}>{sym}{Number(item.expected_amount).toLocaleString()}</Text>
             <View style={[styles.badge, { backgroundColor: color + '22', borderColor: color + '66' }]}>
               <Text style={[styles.badgeText, { color }]}>
-                {STATUS_LABEL[status] ?? status}
+                {getStatusLabel(status)}
               </Text>
             </View>
           </View>
@@ -134,7 +137,7 @@ export default function PaymentScheduleScreen({ navigation, route }: Props) {
           <Text style={styles.backArrow}>←</Text>
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
-          <Text style={styles.headerTitle}>Payment Schedule</Text>
+          <Text style={styles.headerTitle}>{t('payment_schedule.title')}</Text>
           <Text style={styles.headerSub} numberOfLines={1}>{borrowerName}</Text>
         </View>
       </View>
@@ -146,10 +149,8 @@ export default function PaymentScheduleScreen({ navigation, route }: Props) {
       ) : schedule.length === 0 ? (
         <View style={styles.center}>
           <Text style={styles.emptyIcon}>📅</Text>
-          <Text style={styles.emptyText}>No schedule generated yet</Text>
-          <Text style={styles.emptyHint}>
-            Edit and re-save the loan to generate a payment schedule.
-          </Text>
+          <Text style={styles.emptyText}>{t('payment_schedule.no_schedule')}</Text>
+          <Text style={styles.emptyHint}>{t('payment_schedule.no_schedule_hint')}</Text>
         </View>
       ) : (
         <>
@@ -157,19 +158,19 @@ export default function PaymentScheduleScreen({ navigation, route }: Props) {
           <View style={styles.summaryRow}>
             <View style={[styles.summaryBox, styles.summaryBorder]}>
               <Text style={styles.summaryNum}>{schedule.length}</Text>
-              <Text style={styles.summaryLabel}>Total</Text>
+              <Text style={styles.summaryLabel}>{t('payment_schedule.total')}</Text>
             </View>
             <View style={[styles.summaryBox, styles.summaryBorder]}>
               <Text style={[styles.summaryNum, { color: COLORS.green }]}>{paid}</Text>
-              <Text style={styles.summaryLabel}>Paid</Text>
+              <Text style={styles.summaryLabel}>{t('payment_schedule.paid')}</Text>
             </View>
             <View style={[styles.summaryBox, styles.summaryBorder]}>
               <Text style={[styles.summaryNum, { color: COLORS.red }]}>{overdue}</Text>
-              <Text style={styles.summaryLabel}>Overdue</Text>
+              <Text style={styles.summaryLabel}>{t('payment_schedule.overdue')}</Text>
             </View>
             <View style={styles.summaryBox}>
               <Text style={[styles.summaryNum, { color: COLORS.gold }]}>{remaining}</Text>
-              <Text style={styles.summaryLabel}>Remaining</Text>
+              <Text style={styles.summaryLabel}>{t('payment_schedule.remaining')}</Text>
             </View>
           </View>
 
