@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   StyleSheet, Text, View, ScrollView,
-  TouchableOpacity, Switch, Modal
+  TouchableOpacity, Switch, Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -17,6 +17,11 @@ import UpgradeModal from '../components/UpgradeModal';
 import HeaderBar from '../components/HeaderBar';
 import TabScreenWrapper from '../components/TabScreenWrapper';
 import { useTheme } from '../contexts/ThemeContext';
+import {
+  setPIN, verifyPIN, clearPIN, hasPIN,
+  isLockEnabled, setLockEnabled,
+  isBiometricAvailable, isBiometricEnabled, setBiometricEnabled,
+} from '../utils/lockUtils';
 
 function ConfirmModal({ visible, title, message, confirmText, confirmDanger, onConfirm, onCancel }: any) {
   const { theme: T } = useTheme();
@@ -70,6 +75,92 @@ function SettingRow({ icon, label, value, onPress, danger, rightElement }: any) 
   );
 }
 
+// ── PIN Entry mini-modal used within Settings ──────────────────────────────
+function PinEntryModal({ visible, title, subtitle, onSubmit, onCancel }: {
+  visible: boolean;
+  title: string;
+  subtitle?: string;
+  onSubmit: (pin: string) => void;
+  onCancel: () => void;
+}) {
+  const { theme: T } = useTheme();
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+
+  const KEYS = ['1','2','3','4','5','6','7','8','9','','0','⌫'];
+
+  const handleKey = (key: string) => {
+    if (key === '⌫') { setPin(p => p.slice(0, -1)); setError(''); return; }
+    if (key === '' || pin.length >= 6) return;
+    const next = pin + key;
+    setPin(next);
+    if (next.length === 6) { onSubmit(next); setPin(''); setError(''); }
+  };
+
+  const handleCancel = () => { setPin(''); setError(''); onCancel(); };
+
+  return (
+    <Modal visible={visible} transparent animationType="fade">
+      <View style={pinModalStyles.overlay}>
+        <View style={[pinModalStyles.box, { backgroundColor: '#0D0D0D', borderColor: '#2A2A2A' }]}>
+          <Text style={[pinModalStyles.title, { color: '#FFFFFF' }]}>{title}</Text>
+          {subtitle ? <Text style={[pinModalStyles.subtitle, { color: '#888888' }]}>{subtitle}</Text> : null}
+          <View style={pinModalStyles.dots}>
+            {Array.from({ length: 6 }).map((_, i) => (
+              <View
+                key={i}
+                style={[
+                  pinModalStyles.dot,
+                  i < pin.length ? pinModalStyles.dotFilled : pinModalStyles.dotEmpty,
+                ]}
+              />
+            ))}
+          </View>
+          {error ? <Text style={pinModalStyles.error}>{error}</Text> : <View style={{ height: 18 }} />}
+          <View style={pinModalStyles.pad}>
+            {KEYS.map((key, idx) => (
+              key === '' ? (
+                <View key={idx} style={pinModalStyles.padEmpty} />
+              ) : (
+                <TouchableOpacity
+                  key={idx}
+                  style={[pinModalStyles.padBtn, key === '⌫' && pinModalStyles.padBtnBack]}
+                  onPress={() => handleKey(key)}
+                  activeOpacity={0.6}
+                >
+                  <Text style={[pinModalStyles.padText, key === '⌫' && { color: '#888888' }]}>{key}</Text>
+                </TouchableOpacity>
+              )
+            ))}
+          </View>
+          <TouchableOpacity style={pinModalStyles.cancelBtn} onPress={handleCancel}>
+            <Text style={pinModalStyles.cancelText}>Cancel</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const pinModalStyles = StyleSheet.create({
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.88)', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  box: { borderRadius: 24, padding: 24, width: '100%', borderWidth: 1, alignItems: 'center' },
+  title: { fontSize: 18, fontWeight: '800', marginBottom: 6, textAlign: 'center' },
+  subtitle: { fontSize: 13, marginBottom: 16, textAlign: 'center' },
+  dots: { flexDirection: 'row', gap: 14, marginBottom: 8, marginTop: 8 },
+  dot: { width: 16, height: 16, borderRadius: 8, borderWidth: 2 },
+  dotFilled: { backgroundColor: COLORS.gold, borderColor: COLORS.gold },
+  dotEmpty: { backgroundColor: 'transparent', borderColor: '#444' },
+  error: { color: COLORS.red, fontSize: 12, fontWeight: '600', height: 18, marginBottom: 8 },
+  pad: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 14, width: 220, marginTop: 12 },
+  padEmpty: { width: 60, height: 60 },
+  padBtn: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#1A1A1A', borderWidth: 1, borderColor: '#2A2A2A', alignItems: 'center', justifyContent: 'center' },
+  padBtnBack: { backgroundColor: 'transparent', borderColor: 'transparent' },
+  padText: { fontSize: 22, fontWeight: '600', color: '#FFFFFF' },
+  cancelBtn: { marginTop: 16, paddingVertical: 10, paddingHorizontal: 24 },
+  cancelText: { color: '#888888', fontSize: 14, fontWeight: '600' },
+});
+
 export default function SettingsScreen({ navigation }: any) {
   const { isDark, toggle: toggleTheme, theme: T } = useTheme();
   const { currentLanguage, changeLanguage } = useLanguage();
@@ -87,6 +178,18 @@ export default function SettingsScreen({ navigation }: any) {
 
   const { isPro, loanCount, isAtLimit, upgradeToPro, refresh: refreshFreemium } = useFreemium();
   const [showUpgrade, setShowUpgrade] = useState(false);
+
+  // ── Security state ──────────────────────────────────────────────────────
+  const [lockEnabled, setLockEnabledState] = useState(false);
+  const [biometricAvail, setBiometricAvail] = useState(false);
+  const [biometricOn, setBiometricOn] = useState(false);
+
+  // PIN modal flow
+  type PinFlow = 'enable_new' | 'enable_confirm' | 'disable_verify' | 'change_new' | 'change_confirm' | null;
+  const [pinFlow, setPinFlow] = useState<PinFlow>(null);
+  const [pinFlowTitle, setPinFlowTitle] = useState('');
+  const [pinFlowSubtitle, setPinFlowSubtitle] = useState('');
+  const firstPinRef = useRef('');
 
   useFocusEffect(useCallback(() => {
     const load = async () => {
@@ -106,6 +209,13 @@ export default function SettingsScreen({ navigation }: any) {
       if (no !== null) setNotifOverdue(no === 'true');
       if (nw !== null) setNotifWeekly(nw === 'true');
       if (dc !== null) setDefaultCurrency(dc);
+      // Load security settings
+      const lockOn = await isLockEnabled();
+      const bioAvail = await isBiometricAvailable();
+      const bioOn = await isBiometricEnabled();
+      setLockEnabledState(lockOn);
+      setBiometricAvail(bioAvail);
+      setBiometricOn(bioOn);
     };
     load();
     refreshFreemium();
@@ -149,12 +259,99 @@ export default function SettingsScreen({ navigation }: any) {
     navigation.reset({ index: 0, routes: [{ name: 'Onboarding' }] });
   };
 
+  // ── Security handlers ──────────────────────────────────────────────────
+  const handleLockToggle = async (val: boolean) => {
+    if (val) {
+      // Enabling: ask user to set a new PIN (first entry)
+      firstPinRef.current = '';
+      setPinFlowTitle('Set a PIN');
+      setPinFlowSubtitle('Enter a 6-digit PIN to protect your data');
+      setPinFlow('enable_new');
+    } else {
+      // Disabling: verify current PIN first
+      setPinFlowTitle('Confirm PIN');
+      setPinFlowSubtitle('Enter your current PIN to disable App Lock');
+      setPinFlow('disable_verify');
+    }
+  };
+
+  const handleChangePIN = () => {
+    firstPinRef.current = '';
+    setPinFlowTitle('New PIN');
+    setPinFlowSubtitle('Enter your new 6-digit PIN');
+    setPinFlow('change_new');
+  };
+
+  const handlePinSubmit = async (pin: string) => {
+    if (pinFlow === 'enable_new') {
+      firstPinRef.current = pin;
+      setPinFlowTitle('Confirm PIN');
+      setPinFlowSubtitle('Re-enter your PIN to confirm');
+      setPinFlow('enable_confirm');
+    } else if (pinFlow === 'enable_confirm') {
+      if (pin !== firstPinRef.current) {
+        setPinFlowTitle('Confirm PIN');
+        setPinFlowSubtitle('PINs did not match. Try again.');
+        setPinFlow('enable_new'); // restart
+        firstPinRef.current = '';
+      } else {
+        await setPIN(pin);
+        await setLockEnabled(true);
+        setLockEnabledState(true);
+        setPinFlow(null);
+      }
+    } else if (pinFlow === 'disable_verify') {
+      const ok = await verifyPIN(pin);
+      if (ok) {
+        await clearPIN();
+        await setLockEnabled(false);
+        await setBiometricEnabled(false);
+        setLockEnabledState(false);
+        setBiometricOn(false);
+        setPinFlow(null);
+      } else {
+        setPinFlowTitle('Confirm PIN');
+        setPinFlowSubtitle('Incorrect PIN. Try again.');
+        setPinFlow('disable_verify');
+      }
+    } else if (pinFlow === 'change_new') {
+      firstPinRef.current = pin;
+      setPinFlowTitle('Confirm New PIN');
+      setPinFlowSubtitle('Re-enter your new PIN');
+      setPinFlow('change_confirm');
+    } else if (pinFlow === 'change_confirm') {
+      if (pin !== firstPinRef.current) {
+        setPinFlowTitle('New PIN');
+        setPinFlowSubtitle('PINs did not match. Try again.');
+        setPinFlow('change_new');
+        firstPinRef.current = '';
+      } else {
+        await setPIN(pin);
+        setPinFlow(null);
+      }
+    }
+  };
+
+  const handleBiometricToggle = async (val: boolean) => {
+    await setBiometricEnabled(val);
+    setBiometricOn(val);
+  };
+
   const initials = userName
     ? userName.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)
     : '?';
 
   return (
     <SafeAreaView style={styles.safe}>
+      {/* PIN flow modal */}
+      <PinEntryModal
+        visible={pinFlow !== null}
+        title={pinFlowTitle}
+        subtitle={pinFlowSubtitle}
+        onSubmit={handlePinSubmit}
+        onCancel={() => setPinFlow(null)}
+      />
+
       <ConfirmModal
         visible={showLogoutConfirm}
         title={t('settings.logout_title')}
@@ -285,8 +482,53 @@ export default function SettingsScreen({ navigation }: any) {
             <SettingRow icon="👤" label={t('settings.name')} value={userName || '—'} />
             <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
             <SettingRow icon="📧" label={t('settings.email')} value={userEmail || '—'} />
-            <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
-            <SettingRow icon="🔑" label={t('settings.change_pin')} onPress={() => {}} />
+          </View>
+
+          {/* ── Security ──────────────────────────────────────────────── */}
+          <Text style={[styles.sectionLabel, { color: T.textMuted }]}>SECURITY</Text>
+          <View style={[styles.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
+            {/* App Lock toggle */}
+            <SettingRow
+              icon="🔒"
+              label="App Lock"
+              rightElement={
+                <Switch
+                  value={lockEnabled}
+                  onValueChange={handleLockToggle}
+                  trackColor={{ false: T.divider, true: COLORS.gold }}
+                  thumbColor="#fff"
+                />
+              }
+            />
+            {/* Change PIN — only when lock is on */}
+            {lockEnabled && (
+              <>
+                <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
+                <SettingRow
+                  icon="🔑"
+                  label="Change PIN"
+                  onPress={handleChangePIN}
+                />
+              </>
+            )}
+            {/* Use Biometric — only when lock is on AND device supports it */}
+            {lockEnabled && biometricAvail && (
+              <>
+                <View style={[styles.rowDivider, { backgroundColor: T.divider }]} />
+                <SettingRow
+                  icon="👆"
+                  label="Use Biometric"
+                  rightElement={
+                    <Switch
+                      value={biometricOn}
+                      onValueChange={handleBiometricToggle}
+                      trackColor={{ false: T.divider, true: COLORS.gold }}
+                      thumbColor="#fff"
+                    />
+                  }
+                />
+              </>
+            )}
           </View>
 
           <Text style={[styles.sectionLabel, { color: T.textMuted }]}>{t('settings.appearance')}</Text>

@@ -21,6 +21,12 @@ import UpgradeModal from '../components/UpgradeModal';
 import { exportLoansCSV } from '../utils/exportUtils';
 import { formatAmount, getCurrencySymbol } from '../utils/currencyUtils';
 import { t } from '../utils/i18nUtils';
+import {
+  calculatePnL,
+  getMonthlyEfficiency,
+  calculateCollectionEfficiency,
+  getBorrowerWiseReport,
+} from '../utils/reportsUtils';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 const CHART_OUTER_W = SCREEN_W - 64;  // card has 32px horizontal padding total
@@ -193,15 +199,21 @@ function BudgetChart({ monthData }: {
   );
 }
 
-export default function ReportsScreen() {
+export default function ReportsScreen({ navigation }: any) {
   const { theme: T } = useTheme();
   const [loans, setLoans] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
+  const [schedules, setSchedules] = useState<any[]>([]);
+  const [borrowerRecords, setBorrowerRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showExportModal, setShowExportModal] = useState(false);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [exporting, setExporting] = useState(false);
   const { isPro, upgradeToPro } = useFreemium();
+
+  // Tabs and filter states
+  const [activeTab, setActiveTab] = useState<'overview' | 'monthly' | 'pnl' | 'borrowers'>('overview');
+  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
 
   useFocusEffect(useCallback(() => {
     const load = async () => {
@@ -209,12 +221,16 @@ export default function ReportsScreen() {
       try {
         const user = await getCurrentUser();
         if (!user) { setLoading(false); return; }
-        const { data: lD } = await supabase.from('loans').select('*')
-          .eq('user_id', user.id).order('created_at', { ascending: false });
-        const { data: pD } = await supabase.from('payments').select('*')
-          .eq('user_id', user.id).order('payment_date', { ascending: false });
-        setLoans(lD || []);
-        setPayments(pD || []);
+        const [lRes, pRes, sRes, bRes] = await Promise.all([
+          supabase.from('loans').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
+          supabase.from('payments').select('*').eq('user_id', user.id).order('payment_date', { ascending: false }),
+          supabase.from('payment_schedule').select('*').eq('user_id', user.id),
+          supabase.from('borrowers').select('id,name,phone').eq('user_id', user.id),
+        ]);
+        setLoans(lRes.data || []);
+        setPayments(pRes.data || []);
+        setSchedules(sRes.data || []);
+        setBorrowerRecords(bRes.data || []);
       } catch (e) { console.error(e); }
       finally { setLoading(false); }
     };
@@ -263,6 +279,38 @@ export default function ReportsScreen() {
   // Recent payments for the transaction list
   const recentPayments = payments.slice(0, 8);
 
+  // 1. P&L Calculations (Filtered by selectedYear)
+  const pnlLoans = loans.filter(l => {
+    const yr = new Date(l.start_date || l.created_at).getFullYear();
+    return yr === selectedYear;
+  });
+  const pnlPayments = payments.filter(p => {
+    if (!p.payment_date) return false;
+    const yr = new Date(p.payment_date).getFullYear();
+    return yr === selectedYear;
+  });
+  const pnlSchedules = schedules.filter(s => {
+    if (!s.due_date) return false;
+    const yr = new Date(s.due_date).getFullYear();
+    return yr === selectedYear;
+  });
+  const pnl = calculatePnL(pnlLoans, pnlPayments, pnlSchedules);
+
+  // 2. Collection Efficiency Calculations
+  const efficiencyRows = getMonthlyEfficiency(loans, payments, schedules, 12);
+  const currentEff = calculateCollectionEfficiency(loans, payments, schedules, new Date());
+
+  // 3. Borrower-wise Report (Mapped to borrowerId for details page navigation)
+  const borrowerReport = getBorrowerWiseReport(loans, payments).map(row => {
+    const rec = borrowerRecords.find(
+      r => r.name?.trim().toLowerCase() === row.borrowerName?.trim().toLowerCase()
+    );
+    return {
+      ...row,
+      borrowerId: rec?.id ?? null,
+    };
+  });
+
   return (
     <SafeAreaView style={styles.safe}>
       <TabScreenWrapper intense>
@@ -304,6 +352,22 @@ export default function ReportsScreen() {
         </TouchableOpacity>
       </View>
 
+
+      {/* Tabs Selector */}
+      <View style={styles.tabsContainer}>
+        {(['overview', 'monthly', 'pnl', 'borrowers'] as const).map(tab => (
+          <TouchableOpacity
+            key={tab}
+            style={[styles.tabButton, activeTab === tab && styles.tabButtonActive]}
+            onPress={() => setActiveTab(tab)}
+          >
+            <Text style={[styles.tabButtonText, activeTab === tab && styles.tabButtonTextActive]}>
+              {tab === 'pnl' ? 'P&L' : tab.charAt(0).toUpperCase() + tab.slice(1)}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       {loading ? (
         <View style={styles.center}><ActivityIndicator color={T.gold} size="large" /></View>
       ) : (<>
@@ -311,147 +375,325 @@ export default function ReportsScreen() {
       <ScrollView style={styles.container} showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}>
 
-        {/* ── My Budget chart card ── */}
-        <View style={styles.chartCard}>
-          <View style={styles.chartCardHeader}>
-            <Text style={styles.chartCardTitle}>{t('reports.portfolio')}</Text>
-            <View style={styles.periodPill}>
-              <Text style={styles.periodPillText}>{t('reports.monthly_label')}</Text>
-            </View>
-          </View>
+        {/* ── Overview Tab ── */}
+        {activeTab === 'overview' && (
+          <>
+            {/* ── My Budget chart card ── */}
+            <View style={styles.chartCard}>
+              <View style={styles.chartCardHeader}>
+                <Text style={styles.chartCardTitle}>{t('reports.portfolio')}</Text>
+                <View style={styles.periodPill}>
+                  <Text style={styles.periodPillText}>{t('reports.monthly_label')}</Text>
+                </View>
+              </View>
 
-          <BudgetChart monthData={monthData} />
+              <BudgetChart monthData={monthData} />
 
-          {/* Legend */}
-          <View style={styles.legend}>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: COLORS.gold }]} />
-              <Text style={styles.legendLabel}>{t('reports.expected')}</Text>
+              {/* Legend */}
+              <View style={styles.legend}>
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: COLORS.gold }]} />
+                  <Text style={styles.legendLabel}>{t('reports.expected')}</Text>
+                </View>
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: COLORS.green }]} />
+                  <Text style={styles.legendLabel}>{t('reports.collected_legend')}</Text>
+                </View>
+              </View>
             </View>
-            <View style={styles.legendItem}>
-              <View style={[styles.legendDot, { backgroundColor: COLORS.green }]} />
-              <Text style={styles.legendLabel}>{t('reports.collected_legend')}</Text>
-            </View>
-          </View>
-        </View>
 
-        {/* ── Overview stats ── */}
-        <View style={styles.statsRow}>
-          <View style={styles.statCard}>
-            <Text style={styles.statCardIcon}>💰</Text>
-            <Text style={styles.statCardValue}>{formatAmount(totalLent)}</Text>
-            <Text style={styles.statCardLabel}>{t('reports.total_lent')}{hasMixedCurrencies ? '*' : ''}</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Text style={styles.statCardIcon}>📈</Text>
-            <Text style={[styles.statCardValue, { color: COLORS.gold }]}>
-              {formatAmount(totalMonthlyInterest)}
-            </Text>
-            <Text style={styles.statCardLabel}>{t('reports.monthly_interest')}{hasMixedCurrencies ? '*' : ''}</Text>
-          </View>
-          <View style={styles.statCard}>
-            <Text style={styles.statCardIcon}>✅</Text>
-            <Text style={[styles.statCardValue, { color: COLORS.green }]}>
-              {formatAmount(totalCollected)}
-            </Text>
-            <Text style={styles.statCardLabel}>{t('reports.total_collected')}{hasMixedCurrencies ? '*' : ''}</Text>
-          </View>
-        </View>
-        {hasMixedCurrencies && (
-          <Text style={styles.mixedCurrencyNote}>{t('reports.mixed_note')}</Text>
+            {/* ── Overview stats ── */}
+            <View style={styles.statsRow}>
+              <View style={styles.statCard}>
+                <Text style={styles.statCardIcon}>💰</Text>
+                <Text style={styles.statCardValue}>{formatAmount(totalLent)}</Text>
+                <Text style={styles.statCardLabel}>{t('reports.total_lent')}{hasMixedCurrencies ? '*' : ''}</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Text style={styles.statCardIcon}>📈</Text>
+                <Text style={[styles.statCardValue, { color: COLORS.gold }]}>
+                  {formatAmount(totalMonthlyInterest)}
+                </Text>
+                <Text style={styles.statCardLabel}>{t('reports.monthly_interest')}{hasMixedCurrencies ? '*' : ''}</Text>
+              </View>
+              <View style={styles.statCard}>
+                <Text style={styles.statCardIcon}>✅</Text>
+                <Text style={[styles.statCardValue, { color: COLORS.green }]}>
+                  {formatAmount(totalCollected)}
+                </Text>
+                <Text style={styles.statCardLabel}>{t('reports.total_collected')}{hasMixedCurrencies ? '*' : ''}</Text>
+              </View>
+            </View>
+            {hasMixedCurrencies && (
+              <Text style={styles.mixedCurrencyNote}>{t('reports.mixed_note')}</Text>
+            )}
+
+            {/* ── Recent Transactions ── */}
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>{t('reports.recent_transactions')}</Text>
+              </View>
+
+              {recentPayments.length === 0 ? (
+                <View style={styles.emptyTx}>
+                  <Text style={styles.emptyTxText}>{t('reports.no_payments')}</Text>
+                </View>
+              ) : (
+                <View style={styles.txList}>
+                  {recentPayments.map((p, i) => {
+                    const name = p.borrower_name || 'Unknown';
+                    const initStr = name.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
+                    const isLast = i === recentPayments.length - 1;
+                    return (
+                      <View key={p.id || i}
+                        style={[styles.txRow, isLast && styles.txRowLast]}>
+                        <View style={styles.txAvatar}>
+                          <Text style={styles.txAvatarText}>{initStr}</Text>
+                        </View>
+                        <View style={styles.txInfo}>
+                          <Text style={styles.txName} numberOfLines={1}>
+                            {name}
+                          </Text>
+                          <Text style={styles.txDate}>
+                            {p.payment_date ? formatDateTime(p.payment_date) : p.note || '—'}
+                          </Text>
+                        </View>
+                        <Text style={styles.txAmount}>+{formatAmount(p.amount, loans.find((l: any) => l.id === p.loan_id)?.currency || 'INR')}</Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+
+            {/* ── Loan list summary ── */}
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>{t('reports.all_loans')}</Text>
+              </View>
+              {loans.length === 0 ? (
+                <Text style={styles.emptyTxText}>{t('reports.no_loans')}</Text>
+              ) : (
+                <View style={styles.txList}>
+                  {loans.map((loan, i) => {
+                    const monthly = calcMonthly(loan);
+                    const loanPayments = payments.filter(p => p.loan_id === loan.id);
+                    const collected = loanPayments.reduce((s, p) => s + p.amount, 0);
+                    const isLast = i === loans.length - 1;
+                    const initStr = loan.borrower_name.split(' ')
+                      .map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
+                    return (
+                      <View key={loan.id}
+                        style={[styles.txRow, isLast && styles.txRowLast]}>
+                        <View style={[styles.txAvatar,
+                          loan.status === 'active'
+                            ? { backgroundColor: COLORS.green + '20', borderColor: COLORS.green + '40' }
+                            : { backgroundColor: 'rgba(255,255,255,0.06)', borderColor: 'rgba(255,255,255,0.10)' }]}>
+                          <Text style={[styles.txAvatarText,
+                            { color: loan.status === 'active' ? COLORS.green : COLORS.muted }]}>
+                            {initStr}
+                          </Text>
+                        </View>
+                        <View style={styles.txInfo}>
+                          <Text style={styles.txName} numberOfLines={1}>
+                            {loan.borrower_name}
+                          </Text>
+                          <Text style={styles.txDate}>
+                            {formatAmount(loan.principal, loan.currency || 'INR')} · {loan.interest_rate}%
+                            · {formatAmount(collected, loan.currency || 'INR')} collected
+                          </Text>
+                        </View>
+                        <View style={styles.txRight}>
+                          <Text style={[styles.txAmount, { color: COLORS.gold }]}>
+                            {formatAmount(monthly, loan.currency || 'INR')}/mo
+                          </Text>
+                          <View style={[styles.statusDot,
+                            { backgroundColor: loan.status === 'active' ? COLORS.green : COLORS.muted }]} />
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          </>
         )}
 
-        {/* ── Recent Transactions ── */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>{t('reports.recent_transactions')}</Text>
-            <TouchableOpacity>
-              <Text style={styles.viewAll}>{t('reports.view_all')}</Text>
-            </TouchableOpacity>
-          </View>
-
-          {recentPayments.length === 0 ? (
-            <View style={styles.emptyTx}>
-              <Text style={styles.emptyTxText}>{t('reports.no_payments')}</Text>
+        {/* ── Collection Efficiency Tab ── */}
+        {activeTab === 'monthly' && (
+          <View style={styles.section}>
+            {/* Current month highlight */}
+            <View style={[
+              styles.efficiencyHeaderCard,
+              currentEff.efficiencyPct >= 80 ? styles.effBgGreen : currentEff.efficiencyPct >= 50 ? styles.effBgYellow : styles.effBgRed
+            ]}>
+              <Text style={styles.efficiencyHeaderLabel}>Current Month Efficiency</Text>
+              <Text style={[
+                styles.efficiencyHeaderValue,
+                { color: currentEff.efficiencyPct >= 80 ? COLORS.green : currentEff.efficiencyPct >= 50 ? COLORS.yellow : COLORS.red }
+              ]}>
+                {Math.round(currentEff.efficiencyPct)}%
+              </Text>
+              <View style={styles.efficiencyCountsRow}>
+                <Text style={styles.effCountText}>✅ Paid: {currentEff.onTimeCount}</Text>
+                <Text style={styles.effCountText}>⚠️ Late: {currentEff.lateCount}</Text>
+                <Text style={styles.effCountText}>❌ Missed: {currentEff.missedCount}</Text>
+              </View>
             </View>
-          ) : (
-            <View style={styles.txList}>
-              {recentPayments.map((p, i) => {
-                const name = p.borrower_name || 'Unknown';
-                const initStr = name.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
-                const isLast = i === recentPayments.length - 1;
+
+            <Text style={[styles.sectionTitle, { marginBottom: 12, marginTop: 16 }]}>12-Month Efficiency Log</Text>
+            <View style={styles.tableCard}>
+              {/* Header row */}
+              <View style={styles.tableHeaderRow}>
+                <Text style={[styles.tableCol, { flex: 1.5, color: COLORS.white, fontWeight: '700' }]}>Month</Text>
+                <Text style={[styles.tableCol, { textAlign: 'right', color: COLORS.white, fontWeight: '700' }]}>Expected</Text>
+                <Text style={[styles.tableCol, { textAlign: 'right', color: COLORS.white, fontWeight: '700' }]}>Collected</Text>
+                <Text style={[styles.tableCol, { textAlign: 'right', color: COLORS.white, fontWeight: '700' }]}>Eff. %</Text>
+              </View>
+
+              {efficiencyRows.map((row, index) => {
+                const isLast = index === efficiencyRows.length - 1;
+                const effColor = row.efficiencyPct >= 80 ? COLORS.green : row.efficiencyPct >= 50 ? COLORS.yellow : COLORS.red;
                 return (
-                  <View key={p.id || i}
-                    style={[styles.txRow, isLast && styles.txRowLast]}>
-                    <View style={styles.txAvatar}>
-                      <Text style={styles.txAvatarText}>{initStr}</Text>
-                    </View>
-                    <View style={styles.txInfo}>
-                      <Text style={styles.txName} numberOfLines={1}>
-                        {name}
-                      </Text>
-                      <Text style={styles.txDate}>
-                        {p.payment_date ? formatDateTime(p.payment_date) : p.note || '—'}
-                      </Text>
-                    </View>
-                    <Text style={styles.txAmount}>+{formatAmount(p.amount, loans.find((l: any) => l.id === p.loan_id)?.currency || 'INR')}</Text>
+                  <View key={row.monthKey} style={[styles.tableRow, isLast && styles.tableRowLast]}>
+                    <Text style={[styles.tableCol, { color: COLORS.white, flex: 1.5 }]}>{row.monthKey}</Text>
+                    <Text style={[styles.tableCol, { color: COLORS.muted, textAlign: 'right' }]}>{formatAmount(row.expected)}</Text>
+                    <Text style={[styles.tableCol, { color: COLORS.green, textAlign: 'right' }]}>{formatAmount(row.collected)}</Text>
+                    <Text style={[styles.tableCol, { textAlign: 'right', color: effColor, fontWeight: '700' }]}>
+                      {Math.round(row.efficiencyPct)}%
+                    </Text>
                   </View>
                 );
               })}
             </View>
-          )}
-        </View>
-
-        {/* ── Loan list summary ── */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>{t('reports.all_loans')}</Text>
           </View>
-          {loans.length === 0 ? (
-            <Text style={styles.emptyTxText}>{t('reports.no_loans')}</Text>
-          ) : (
-            <View style={styles.txList}>
-              {loans.map((loan, i) => {
-                const monthly = calcMonthly(loan);
-                const loanPayments = payments.filter(p => p.loan_id === loan.id);
-                const collected = loanPayments.reduce((s, p) => s + p.amount, 0);
-                const isLast = i === loans.length - 1;
-                const initStr = loan.borrower_name.split(' ')
-                  .map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
-                return (
-                  <View key={loan.id}
-                    style={[styles.txRow, isLast && styles.txRowLast]}>
-                    <View style={[styles.txAvatar,
-                      loan.status === 'active'
-                        ? { backgroundColor: COLORS.green + '20', borderColor: COLORS.green + '40' }
-                        : { backgroundColor: 'rgba(255,255,255,0.06)', borderColor: 'rgba(255,255,255,0.10)' }]}>
-                      <Text style={[styles.txAvatarText,
-                        { color: loan.status === 'active' ? COLORS.green : COLORS.muted }]}>
-                        {initStr}
-                      </Text>
-                    </View>
-                    <View style={styles.txInfo}>
-                      <Text style={styles.txName} numberOfLines={1}>
-                        {loan.borrower_name}
-                      </Text>
-                      <Text style={styles.txDate}>
-                        {formatAmount(loan.principal, loan.currency || 'INR')} · {loan.interest_rate}%
-                        · {formatAmount(collected, loan.currency || 'INR')} collected
-                      </Text>
-                    </View>
-                    <View style={styles.txRight}>
-                      <Text style={[styles.txAmount, { color: COLORS.gold }]}>
-                        {formatAmount(monthly, loan.currency || 'INR')}/mo
-                      </Text>
-                      <View style={[styles.statusDot,
-                        { backgroundColor: loan.status === 'active' ? COLORS.green : COLORS.muted }]} />
-                    </View>
-                  </View>
-                );
-              })}
+        )}
+
+        {/* ── P&L Tab ── */}
+        {activeTab === 'pnl' && (
+          <View style={styles.section}>
+            {/* Year selector */}
+            <View style={styles.yearSelectorContainer}>
+              <Text style={styles.yearSelectorLabel}>Selected Year</Text>
+              <View style={styles.yearButtonsRow}>
+                {[new Date().getFullYear(), new Date().getFullYear() - 1, new Date().getFullYear() - 2].map(yr => (
+                  <TouchableOpacity
+                    key={yr}
+                    style={[styles.yearButton, selectedYear === yr && styles.yearButtonActive]}
+                    onPress={() => setSelectedYear(yr)}
+                  >
+                    <Text style={[styles.yearButtonText, selectedYear === yr && styles.yearButtonTextActive]}>
+                      {yr}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
             </View>
-          )}
-        </View>
+
+            {/* P&L Cards Grid */}
+            <View style={styles.pnlGrid}>
+              <View style={styles.pnlRow}>
+                <View style={[styles.pnlCard, { borderColor: 'rgba(255,255,255,0.1)' }]}>
+                  <Text style={styles.pnlCardLabel}>Total Lent</Text>
+                  <Text style={[styles.pnlCardValue, { color: COLORS.white }]}>{formatAmount(pnl.totalLent)}</Text>
+                </View>
+                <View style={[styles.pnlCard, { borderColor: COLORS.green + '40' }]}>
+                  <Text style={styles.pnlCardLabel}>Interest Earned</Text>
+                  <Text style={[styles.pnlCardValue, { color: COLORS.green }]}>{formatAmount(pnl.interestExpected)}</Text>
+                </View>
+              </View>
+              <View style={styles.pnlRow}>
+                <View style={[styles.pnlCard, { borderColor: COLORS.yellow + '40' }]}>
+                  <Text style={styles.pnlCardLabel}>Outstanding</Text>
+                  <Text style={[styles.pnlCardValue, { color: COLORS.yellow }]}>{formatAmount(pnl.totalOutstanding)}</Text>
+                </View>
+                <View style={[styles.pnlCard, { borderColor: COLORS.gold + '40' }]}>
+                  <Text style={styles.pnlCardLabel}>Net Profit</Text>
+                  <Text style={[styles.pnlCardValue, { color: COLORS.gold }]}>{formatAmount(pnl.netProfit)}</Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Ratio Bar */}
+            <Text style={[styles.sectionTitle, { marginTop: 24, marginBottom: 12 }]}>Lent vs Collected Ratio</Text>
+            <View style={styles.ratioCard}>
+              <View style={styles.ratioLabelsRow}>
+                <Text style={styles.ratioLabel}>Collected ({formatAmount(pnl.totalCollected)})</Text>
+                <Text style={styles.ratioLabel}>Lent ({formatAmount(pnl.totalLent)})</Text>
+              </View>
+              <View style={styles.progressBarContainer}>
+                {pnl.totalLent > 0 ? (
+                  <View style={[
+                    styles.progressBarFill,
+                    { width: `${Math.min(100, (pnl.totalCollected / pnl.totalLent) * 100)}%` }
+                  ]} />
+                ) : (
+                  <View style={[styles.progressBarFill, { width: '0%' }]} />
+                )}
+              </View>
+              <Text style={styles.ratioSubtext}>
+                {pnl.totalLent > 0
+                  ? `You have collected ${Math.round((pnl.totalCollected / pnl.totalLent) * 100)}% of the principal value lent in ${selectedYear}.`
+                  : 'No loan records found for this year.'
+                }
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {/* ── Borrowers Tab ── */}
+        {activeTab === 'borrowers' && (
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>Borrower Standings</Text>
+            {borrowerReport.length === 0 ? (
+              <View style={styles.emptyTx}>
+                <Text style={styles.emptyTxText}>No borrowers found.</Text>
+              </View>
+            ) : (
+              <View style={styles.txList}>
+                {borrowerReport.map((row, i) => {
+                  const initStr = row.borrowerName.split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2);
+                  const isLast = i === borrowerReport.length - 1;
+                  return (
+                    <TouchableOpacity
+                      key={row.borrowerName + i}
+                      style={[styles.txRow, isLast && styles.txRowLast]}
+                      onPress={() => {
+                        if (row.borrowerId) {
+                          navigation.navigate('BorrowerDetail', { borrowerId: row.borrowerId });
+                        }
+                      }}
+                      activeOpacity={0.7}
+                    >
+                      <View style={styles.txAvatar}>
+                        <Text style={styles.txAvatarText}>{initStr}</Text>
+                      </View>
+                      <View style={styles.txInfo}>
+                        <Text style={styles.txName} numberOfLines={1}>
+                          {row.borrowerName}
+                        </Text>
+                        <Text style={styles.txDate}>
+                          Borrowed: {formatAmount(row.totalBorrowed)} · Paid: {formatAmount(row.totalPaid)}
+                        </Text>
+                        {row.lastPaymentDate && (
+                          <Text style={styles.txDateMuted}>
+                            Last Payment: {new Date(row.lastPaymentDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
+                          </Text>
+                        )}
+                      </View>
+                      <View style={styles.txRight}>
+                        <Text style={[styles.txAmount, { color: row.outstanding > 0 ? COLORS.yellow : COLORS.green }]}>
+                          {formatAmount(row.outstanding)}
+                        </Text>
+                        <Text style={styles.outstandingLabel}>Outstanding</Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        )}
 
         <View style={{ height: 20 }} />
       </ScrollView>
@@ -581,4 +823,227 @@ const styles = StyleSheet.create({
   emptyTx: { paddingVertical: 20 },
   emptyTxText: { color: COLORS.muted, fontSize: 13, textAlign: 'center' },
   mixedCurrencyNote: { color: COLORS.muted, fontSize: 10, textAlign: 'center', marginBottom: 14, marginTop: -6 },
+
+  // Tabs Control
+  tabsContainer: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.card,
+    borderRadius: 12,
+    padding: 4,
+    marginHorizontal: 20,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: COLORS.cardBorder,
+  },
+  tabButton: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
+    borderRadius: 8,
+  },
+  tabButtonActive: {
+    backgroundColor: COLORS.gold,
+  },
+  tabButtonText: {
+    color: COLORS.muted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  tabButtonTextActive: {
+    color: '#000000',
+    fontWeight: '700',
+  },
+
+  // Monthly Efficiency
+  efficiencyHeaderCard: {
+    padding: 20,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  effBgGreen: {
+    backgroundColor: COLORS.greenBg || '#052E16',
+    borderColor: COLORS.green + '40',
+  },
+  effBgYellow: {
+    backgroundColor: COLORS.yellowBg || '#1C1400',
+    borderColor: COLORS.yellow + '40',
+  },
+  effBgRed: {
+    backgroundColor: COLORS.redBg || '#1C0000',
+    borderColor: COLORS.red + '40',
+  },
+  efficiencyHeaderLabel: {
+    color: COLORS.muted,
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  efficiencyHeaderValue: {
+    fontSize: 32,
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  efficiencyCountsRow: {
+    flexDirection: 'row',
+    gap: 16,
+    marginTop: 4,
+  },
+  effCountText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '500',
+  },
+
+  // Table
+  tableCard: {
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+    overflow: 'hidden',
+  },
+  tableHeaderRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: 'rgba(255,255,255,0.03)',
+  },
+  tableRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.07)',
+    alignItems: 'center',
+  },
+  tableRowLast: {
+    borderBottomWidth: 0,
+  },
+  tableCol: {
+    flex: 1,
+    fontSize: 13,
+  },
+
+  // P&L Grid
+  pnlGrid: {
+    gap: 10,
+  },
+  pnlRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  pnlCard: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+  },
+  pnlCardLabel: {
+    color: COLORS.muted,
+    fontSize: 11,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  pnlCardValue: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+
+  // Year Selector
+  yearSelectorContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  yearSelectorLabel: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  yearButtonsRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  yearButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+  },
+  yearButtonActive: {
+    backgroundColor: COLORS.gold,
+  },
+  yearButtonText: {
+    color: COLORS.muted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  yearButtonTextActive: {
+    color: '#000000',
+    fontWeight: '700',
+  },
+
+  // Ratio Card
+  ratioCard: {
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+  },
+  ratioLabelsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  ratioLabel: {
+    color: COLORS.muted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  progressBarContainer: {
+    height: 8,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 4,
+    overflow: 'hidden',
+    marginBottom: 10,
+  },
+  progressBarFill: {
+    height: '100%',
+    backgroundColor: COLORS.green,
+    borderRadius: 4,
+  },
+  ratioSubtext: {
+    color: COLORS.muted,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+
+  // Borrowers Tab styles
+  outstandingLabel: {
+    color: COLORS.muted,
+    fontSize: 9,
+    fontWeight: '600',
+    marginTop: 2,
+    textTransform: 'uppercase',
+  },
+  txDateMuted: {
+    color: COLORS.muted,
+    fontSize: 10,
+    marginTop: 2,
+  },
 });

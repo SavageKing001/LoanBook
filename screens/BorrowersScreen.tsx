@@ -35,8 +35,12 @@ function avatarColor(name: string): string {
 }
 
 interface BorrowerSummary {
+  borrowerId: string | null;
   name: string;
   phone: string;
+  rating: number;
+  isBlacklisted: boolean;
+  blacklistReason: string;
   activeLoans: number;
   closedLoans: number;
   totalPrincipal: number;
@@ -59,23 +63,41 @@ export default function BorrowersScreen({ navigation }: any) {
         const user = await getCurrentUser();
         if (!user) { setLoading(false); return; }
 
-        const [{ data: loans }, { data: payments }, { data: schedData }] = await Promise.all([
+        const [{ data: loans }, { data: payments }, { data: schedData }, { data: borrowerRecords }] = await Promise.all([
           supabase.from('loans').select('*').eq('user_id', user.id).order('created_at', { ascending: false }),
           supabase.from('payments').select('*').eq('user_id', user.id),
           supabase.from('payment_schedule').select('*').eq('user_id', user.id),
+          supabase.from('borrowers').select('id,name,phone,rating,is_blacklisted,blacklist_reason').eq('user_id', user.id),
         ]);
 
         const loanList = loans || [];
         const paymentList = payments || [];
         const classifications = classifyLoans(loanList, schedData || []);
 
+        // Build a lookup: phone → borrower record (from borrowers table)
+        const borrowerByPhone: Record<string, any> = {};
+        const borrowerByName: Record<string, any> = {};
+        for (const b of (borrowerRecords || [])) {
+          if (b.phone) borrowerByPhone[b.phone.trim()] = b;
+          borrowerByName[b.name?.trim()?.toLowerCase()] = b;
+        }
+
         const map: Record<string, BorrowerSummary> = {};
         for (const loan of loanList) {
           const key = loan.borrower_name.trim().toLowerCase();
           if (!map[key]) {
+            const loanPhone = loan.phone || '';
+            // Match borrower record by phone first, then by name
+            const rec = (loanPhone && borrowerByPhone[loanPhone.trim()])
+              || borrowerByName[key]
+              || null;
             map[key] = {
+              borrowerId: rec?.id ?? null,
               name: loan.borrower_name,
-              phone: loan.phone || '',
+              phone: loanPhone,
+              rating: rec?.rating ?? 3,
+              isBlacklisted: rec?.is_blacklisted ?? false,
+              blacklistReason: rec?.blacklist_reason ?? '',
               activeLoans: 0,
               closedLoans: 0,
               totalPrincipal: 0,
@@ -120,7 +142,9 @@ export default function BorrowersScreen({ navigation }: any) {
   const totalMonthly  = borrowers.reduce((s, b) => s + b.totalMonthly, 0);
 
   const handleBorrowerPress = (b: BorrowerSummary) => {
-    if (b.loans.length === 1) {
+    if (b.borrowerId) {
+      navigation.navigate('BorrowerDetail', { borrowerId: b.borrowerId });
+    } else if (b.loans.length === 1) {
       navigation.navigate('LoanDetail', { loan: b.loans[0] });
     }
   };
@@ -260,7 +284,12 @@ export default function BorrowersScreen({ navigation }: any) {
                   return (
                     <TouchableOpacity
                       key={i}
-                      style={[s.borrowerRow, isLast && s.borrowerRowLast, { borderBottomColor: T.divider }]}
+                      style={[
+                        s.borrowerRow,
+                        isLast && s.borrowerRowLast,
+                        { borderBottomColor: T.divider },
+                        b.isBlacklisted && s.borrowerRowBlacklisted,
+                      ]}
                       onPress={() => handleBorrowerPress(b)}
                       activeOpacity={0.7}
                     >
@@ -268,10 +297,20 @@ export default function BorrowersScreen({ navigation }: any) {
                         <Text style={[s.avatarText, { color }]}>{initials(b.name)}</Text>
                       </View>
                       <View style={s.borrowerInfo}>
-                        <Text style={[s.borrowerName, { color: T.text }]} numberOfLines={1}>{b.name}</Text>
-                        <Text style={[s.borrowerSub, { color: T.textMuted }]} numberOfLines={1}>
-                          {b.phone || (b.activeLoans > 0 ? (isMixedCurrency ? t('borrowers.mixed_currencies') : `${formatAmount(b.totalPrincipal, displayCurrency)} lent`) : t('borrowers.no_active'))}
-                        </Text>
+                        <View style={s.borrowerNameRow}>
+                          <Text style={[s.borrowerName, { color: T.text }]} numberOfLines={1}>{b.name}</Text>
+                          {b.isBlacklisted && (
+                            <View style={s.blacklistBadge}>
+                              <Text style={s.blacklistBadgeText}>🚫</Text>
+                            </View>
+                          )}
+                        </View>
+                        {/* Star rating */}
+                        <View style={s.starsRow}>
+                          {[1, 2, 3, 4, 5].map(star => (
+                            <Text key={star} style={[s.starIcon, { color: star <= b.rating ? '#D4A843' : '#888888' }]}>★</Text>
+                          ))}
+                        </View>
                       </View>
                       <View style={s.borrowerRight}>
                         {b.totalMonthly > 0 && (
@@ -356,11 +395,17 @@ const s = StyleSheet.create({
   listSection: { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
   borrowerRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, gap: 12, borderBottomWidth: 1 },
   borrowerRowLast: { borderBottomWidth: 0 },
+  borrowerRowBlacklisted: { borderLeftWidth: 3, borderLeftColor: '#EF4444', paddingLeft: 13 },
   avatar: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, flexShrink: 0 },
   avatarText: { fontSize: 16, fontWeight: '800' },
   borrowerInfo: { flex: 1, minWidth: 0 },
-  borrowerName: { fontSize: 15, fontWeight: '700', marginBottom: 3 },
+  borrowerNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 },
+  borrowerName: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
   borrowerSub: { fontSize: 12 },
+  starsRow: { flexDirection: 'row', gap: 1 },
+  starIcon: { fontSize: 11 },
+  blacklistBadge: { backgroundColor: '#EF444422', borderWidth: 1, borderColor: '#EF444455', borderRadius: 6, paddingHorizontal: 5, paddingVertical: 1 },
+  blacklistBadgeText: { fontSize: 10 },
   borrowerRight: { alignItems: 'flex-end', gap: 5, flexShrink: 0 },
   borrowerAmount: { fontSize: 13, fontWeight: '700' },
   badgeRow: { flexDirection: 'row', gap: 4 },

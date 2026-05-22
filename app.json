@@ -38,7 +38,8 @@
         }
       ],
       "expo-sharing",
-      "expo-localization"
+      "expo-localization",
+      "expo-secure-store"
     ],
     "extra": {
       "supabaseUrl": "https://pihtvngjidzquimafsgg.supabase.co",

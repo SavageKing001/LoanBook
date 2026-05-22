@@ -11,6 +11,7 @@ import { getCurrentUser } from '../hooks/useCurrentUser';
 import { syncScheduleStatus } from '../utils/scheduleUtils';
 import { getCurrencySymbol } from '../utils/currencyUtils';
 import { t } from '../utils/i18nUtils';
+import { calculateLateFee } from '../utils/lateFeeUtils';
 import type { AppStackNav, AppStackRoute } from '../types/navigation';
 
 type Props = {
@@ -45,6 +46,7 @@ export default function PaymentScheduleScreen({ navigation, route }: Props) {
   const sym = getCurrencySymbol(currency);
   const [schedule, setSchedule] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loanMeta, setLoanMeta] = useState<{ late_fee_type: string; late_fee_value: number } | null>(null);
 
   useFocusEffect(useCallback(() => {
     loadSchedule();
@@ -56,7 +58,7 @@ export default function PaymentScheduleScreen({ navigation, route }: Props) {
       const user = await getCurrentUser();
       if (!user) { setLoading(false); return; }
 
-      const [{ data: schedData }, { data: paymentsData }] = await Promise.all([
+      const [{ data: schedData }, { data: paymentsData }, { data: loanData }] = await Promise.all([
         supabase
           .from('payment_schedule')
           .select('*')
@@ -68,7 +70,15 @@ export default function PaymentScheduleScreen({ navigation, route }: Props) {
           .select('*')
           .eq('loan_id', loanId)
           .eq('user_id', user.id),
+        supabase
+          .from('loans')
+          .select('late_fee_type,late_fee_value')
+          .eq('id', loanId)
+          .eq('user_id', user.id)
+          .single(),
       ]);
+
+      if (loanData) setLoanMeta(loanData);
 
       const sched = schedData || [];
       const payments = paymentsData || [];
@@ -101,6 +111,7 @@ export default function PaymentScheduleScreen({ navigation, route }: Props) {
     const isOverdue = status === 'overdue';
     const color = STATUS_COLOR[status] ?? COLORS.muted;
     const showBreakdown = item.principal_component > 0 && item.interest_component > 0;
+    const lateFee = isOverdue && loanMeta ? calculateLateFee(loanMeta, item) : 0;
 
     return (
       <View style={[styles.card, isOverdue && styles.cardOverdue]}>
@@ -113,6 +124,11 @@ export default function PaymentScheduleScreen({ navigation, route }: Props) {
               <Text style={styles.breakdown}>
                 P: {sym}{Number(item.principal_component).toLocaleString()}{'  '}
                 I: {sym}{Number(item.interest_component).toLocaleString()}
+              </Text>
+            )}
+            {lateFee > 0 && (
+              <Text style={styles.lateFeeText}>
+                Late fee: {sym}{Math.round(lateFee).toLocaleString()}
               </Text>
             )}
           </View>
@@ -250,6 +266,7 @@ const styles = StyleSheet.create({
   installmentNum: { color: COLORS.muted, fontSize: 11, fontWeight: '600' },
   dueDate: { color: COLORS.white, fontSize: 14, fontWeight: '600' },
   breakdown: { color: COLORS.muted, fontSize: 11, marginTop: 2 },
+  lateFeeText: { color: COLORS.red, fontSize: 11, fontWeight: '600', marginTop: 3 },
 
   amount: { color: COLORS.gold, fontSize: 16, fontWeight: '800' },
   badge: {

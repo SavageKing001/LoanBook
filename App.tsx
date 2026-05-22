@@ -21,6 +21,8 @@ import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { ProProvider } from './contexts/ProContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { initLanguage, t } from './utils/i18nUtils';
+import { isLockEnabled } from './utils/lockUtils';
+import PinLockScreen from './screens/PinLockScreen';
 
 enableScreens();
 
@@ -36,6 +38,7 @@ import ReportsScreen from './screens/ReportsScreen';
 import PaymentHistoryScreen from './screens/PaymentHistoryScreen';
 import PaymentScheduleScreen from './screens/PaymentScheduleScreen';
 import ResetPasswordScreen from './screens/ResetPasswordScreen';
+import BorrowerDetailScreen from './screens/BorrowerDetailScreen';
 import { syncOverdueStatuses } from './utils/scheduleUtils';
 import * as Notifications from 'expo-notifications';
 import {
@@ -167,12 +170,13 @@ function TabNavigator() {
 function AppNavigator() {
   return (
     <AppStack.Navigator screenOptions={{ headerShown: false }}>
-      <AppStack.Screen name="Tabs"           component={TabNavigator} />
-      <AppStack.Screen name="AddLoan"        component={AddLoanScreen} />
-      <AppStack.Screen name="LoanDetail"     component={LoanDetailScreen} />
-      <AppStack.Screen name="EditLoan"       component={EditLoanScreen} />
-      <AppStack.Screen name="PaymentHistory"  component={PaymentHistoryScreen} />
-      <AppStack.Screen name="PaymentSchedule" component={PaymentScheduleScreen} />
+      <AppStack.Screen name="Tabs"             component={TabNavigator} />
+      <AppStack.Screen name="AddLoan"          component={AddLoanScreen} />
+      <AppStack.Screen name="LoanDetail"       component={LoanDetailScreen} />
+      <AppStack.Screen name="EditLoan"         component={EditLoanScreen} />
+      <AppStack.Screen name="PaymentHistory"   component={PaymentHistoryScreen} />
+      <AppStack.Screen name="PaymentSchedule"  component={PaymentScheduleScreen} />
+      <AppStack.Screen name="BorrowerDetail"   component={BorrowerDetailScreen} />
     </AppStack.Navigator>
   );
 }
@@ -195,6 +199,7 @@ function RootApp() {
   const [initialRoute, setInitialRoute] = useState<keyof RootStackParamList | null>(null);
   const userIdRef = useRef<string | null>(null);
   const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const [requiresUnlock, setRequiresUnlock] = useState(false);
 
   useEffect(() => {
     StatusBar.setBarStyle(isDark ? 'light-content' : 'dark-content');
@@ -227,11 +232,16 @@ function RootApp() {
     return () => { mounted = false; sub.subscription.unsubscribe(); };
   }, [isDark]);
 
-  // Re-schedule notifications when app returns to foreground
+  // Re-schedule notifications and trigger lock when app returns to foreground
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+    const sub = AppState.addEventListener('change', async (nextState: AppStateStatus) => {
       if (appStateRef.current.match(/inactive|background/) && nextState === 'active') {
         if (userIdRef.current) refreshNotifications(userIdRef.current);
+        // Check if lock should be shown
+        const lockOn = await isLockEnabled();
+        if (lockOn) {
+          setRequiresUnlock(true);
+        }
       }
       appStateRef.current = nextState;
     });
@@ -283,6 +293,12 @@ function RootApp() {
           <RootStack.Screen name="App"           component={AppNavigator} />
         </RootStack.Navigator>
       </NavigationContainer>
+      {/* App Lock overlay — renders on top of everything */}
+      {requiresUnlock && (
+        <View style={StyleSheet.absoluteFill}>
+          <PinLockScreen onUnlock={() => setRequiresUnlock(false)} />
+        </View>
+      )}
     </View>
   );
 }

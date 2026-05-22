@@ -14,6 +14,7 @@ import { getCurrentUser } from '../hooks/useCurrentUser';
 import { useFreemium } from '../hooks/useFreemium';
 import UpgradeModal from '../components/UpgradeModal';
 import { sendSMSReminder, normalizePhone } from '../utils/smsUtils';
+import { getTotalLateFees } from '../utils/lateFeeUtils';
 
 function calcMonthly(loan: any) {
   const rate = loan.rate_frequency === 'yearly' ? loan.interest_rate / 12 : loan.interest_rate;
@@ -152,6 +153,8 @@ export default function LoanDetailScreen({ route, navigation }: any) {
     daysOverdue: number; daysToDue: number;
     overdueAmount: number; dueSoonAmount: number;
   } | null>(null);
+  const [totalLateFees, setTotalLateFees] = useState(0);
+  const [overdueInstallments, setOverdueInstallments] = useState<any[]>([]);
 
   useFocusEffect(useCallback(() => {
     loadData();
@@ -219,6 +222,12 @@ export default function LoanDetailScreen({ route, navigation }: any) {
             overdueAmount: overdueRows.reduce((s: number, r: any) => s + Number(r.expected_amount || 0), 0),
             dueSoonAmount: 0,
           });
+          setOverdueInstallments(overdueRows);
+          // Fetch late_fee_type/value separately so we always have the latest
+          const { data: lfd } = await supabase
+            .from('loans').select('late_fee_type,late_fee_value').eq('id', loan.id).single();
+          if (lfd) setTotalLateFees(getTotalLateFees(lfd, overdueRows));
+          else setTotalLateFees(0);
         } else {
           const np = sched.find((s: any) => {
             const d = new Date(s.due_date); d.setHours(0, 0, 0, 0);
@@ -548,7 +557,23 @@ export default function LoanDetailScreen({ route, navigation }: any) {
           </View>
         </View>
 
-        {/* WhatsApp Reminder Button */}
+        {/* Late fees summary row — only when configured and there are overdue installments */}
+        {totalLateFees > 0 && (
+          <View style={styles.lateFeeSummaryCard}>
+            <View style={styles.lateFeeSummaryLeft}>
+              <Text style={styles.lateFeeSummaryIcon}>⏰</Text>
+              <View>
+                <Text style={styles.lateFeeSummaryLabel}>Late Fees</Text>
+                <Text style={styles.lateFeeSummaryHint}>
+                  {loan.late_fee_type === 'flat'
+                    ? `${sym}${loan.late_fee_value}/day flat`
+                    : `${loan.late_fee_value}% of installment/day`}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.lateFeeSummaryAmount}>{sym}{Math.round(totalLateFees).toLocaleString()} accumulated</Text>
+          </View>
+        )}
         {loan.phone && loan.status !== 'closed' && (
           <TouchableOpacity style={styles.whatsappBtn} onPress={handleWhatsApp}>
             <Text style={styles.whatsappIcon}>💬</Text>
@@ -574,6 +599,7 @@ export default function LoanDetailScreen({ route, navigation }: any) {
               <View style={styles.alertBannerRed}>
                 <Text style={styles.alertBannerRedText}>
                   {t('loan_detail.overdue_banner', { count: overdueInfo.daysOverdue, amount: `${sym}${overdueInfo.overdueAmount.toLocaleString()}` })}
+                  {totalLateFees > 0 ? ` + ${sym}${Math.round(totalLateFees).toLocaleString()} late fees` : ''}
                 </Text>
               </View>
             )}
@@ -828,4 +854,17 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   allPaidText: { color: COLORS.green, fontSize: 14, fontWeight: '700' },
+
+  // Late fees summary card
+  lateFeeSummaryCard: {
+    backgroundColor: '#1C0000', borderRadius: 14, padding: 14,
+    borderWidth: 1, borderColor: COLORS.red + '40',
+    flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'space-between', marginBottom: 12, gap: 12,
+  },
+  lateFeeSummaryLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  lateFeeSummaryIcon: { fontSize: 20 },
+  lateFeeSummaryLabel: { color: COLORS.red, fontSize: 13, fontWeight: '700' },
+  lateFeeSummaryHint: { color: COLORS.muted, fontSize: 11, marginTop: 2 },
+  lateFeeSummaryAmount: { color: COLORS.red, fontSize: 13, fontWeight: '800', textAlign: 'right', flexShrink: 0 },
 });

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, View, ScrollView, TouchableOpacity, TextInput, Alert, ActivityIndicator, Modal } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, TouchableOpacity, TextInput, ActivityIndicator, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS } from '../constants/colors';
 import { supabase } from '../lib/supabase';
@@ -63,17 +63,30 @@ export default function EditLoanScreen({ navigation, route }: Props) {
   const [currency, setCurrency] = useState(loan.currency || 'INR');
   const [showCurrencyPicker, setShowCurrencyPicker] = useState(false);
   const [pendingCurrency, setPendingCurrency] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState('');
+
+  // Late fee — initialise from existing loan data
+  const initialType = (loan.late_fee_type === 'flat' || loan.late_fee_type === 'percentage')
+    ? loan.late_fee_type as 'flat' | 'percentage'
+    : 'flat';
+  const [lateFeeEnabled, setLateFeeEnabled] = useState(
+    loan.late_fee_type === 'flat' || loan.late_fee_type === 'percentage'
+  );
+  const [lateFeeType, setLateFeeType] = useState<'flat' | 'percentage'>(initialType);
+  const [lateFeeValue, setLateFeeValue] = useState(
+    loan.late_fee_value ? String(loan.late_fee_value) : ''
+  );
 
   const saveChanges = async () => {
     if (!borrowerName || !principal || !interestRate) {
-      Alert.alert(t('loan.edit_missing'), t('loan.edit_fill'));
+      setValidationError('Please fill in all required fields (Name, Principal, Interest Rate).');
       return;
     }
     setLoading(true);
     try {
       const user = await getCurrentUser();
       if (!user) {
-        Alert.alert('Session', 'Please log in again.');
+        setValidationError('Session expired. Please log in again.');
         return;
       }
       const { error } = await supabase
@@ -89,6 +102,8 @@ export default function EditLoanScreen({ navigation, route }: Props) {
           duration: duration || null,
           notes: notes || null,
           currency,
+          late_fee_type: lateFeeEnabled ? lateFeeType : 'none',
+          late_fee_value: lateFeeEnabled ? (parseFloat(lateFeeValue) || 0) : 0,
         })
         .eq('id', loan.id)
         .eq('user_id', user.id);
@@ -110,7 +125,7 @@ export default function EditLoanScreen({ navigation, route }: Props) {
       navigation.goBack();
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Unknown error';
-      Alert.alert('Error saving', message);
+      setValidationError(message);
     } finally {
       setLoading(false);
     }
@@ -118,6 +133,21 @@ export default function EditLoanScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView style={styles.safe}>
+      {/* Validation error modal */}
+      <Modal visible={!!validationError} transparent animationType="fade">
+        <View style={styles.warnOverlay}>
+          <View style={styles.warnBox}>
+            <Text style={styles.warnTitle}>Missing Fields</Text>
+            <Text style={styles.warnMessage}>{validationError}</Text>
+            <View style={styles.warnBtns}>
+              <TouchableOpacity style={styles.warnConfirm} onPress={() => setValidationError('')}>
+                <Text style={styles.warnConfirmText}>OK</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <View style={styles.header}>
         <TouchableOpacity style={styles.backBtn} onPress={() => navigation.goBack()}>
           <Text style={styles.backArrow}>←</Text>
@@ -227,6 +257,58 @@ export default function EditLoanScreen({ navigation, route }: Props) {
           <Text style={styles.currencyBtnChevron}>▾</Text>
         </TouchableOpacity>
 
+        {/* ── Late Fee ── */}
+        <Text style={styles.label}>LATE FEE</Text>
+        <View style={styles.lateFeeCard}>
+          <View style={styles.lateFeeToggleRow}>
+            <Text style={styles.lateFeeToggleLabel}>Charge late fee on overdue payments</Text>
+            <TouchableOpacity
+              style={[styles.lateFeeToggle, lateFeeEnabled && styles.lateFeeToggleOn]}
+              onPress={() => setLateFeeEnabled(v => !v)}
+              activeOpacity={0.7}
+            >
+              <View style={[styles.lateFeeThumb, lateFeeEnabled && styles.lateFeeThumbOn]} />
+            </TouchableOpacity>
+          </View>
+
+          {lateFeeEnabled && (
+            <>
+              <View style={styles.lateFeeDivider} />
+              <Text style={[styles.label, { marginTop: 12, marginBottom: 8 }]}>FEE TYPE</Text>
+              <View style={styles.toggleRow}>
+                {(['flat', 'percentage'] as const).map(opt => (
+                  <TouchableOpacity
+                    key={opt}
+                    style={[styles.toggleBtn, lateFeeType === opt && styles.toggleBtnActive]}
+                    onPress={() => setLateFeeType(opt)}
+                  >
+                    <Text style={[styles.toggleText, lateFeeType === opt && styles.toggleTextActive]}>
+                      {opt === 'flat' ? 'Flat / day' : '% / day'}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={[styles.label, { marginTop: 12, marginBottom: 8 }]}>AMOUNT</Text>
+              <View style={styles.lateFeeAmountRow}>
+                <Text style={styles.lateFeePrefix}>
+                  {lateFeeType === 'flat' ? getCurrencySymbol(currency) : '%'}
+                </Text>
+                <TextInput
+                  style={[styles.input, styles.lateFeeInput]}
+                  placeholderTextColor={COLORS.muted}
+                  keyboardType="numeric"
+                  placeholder={lateFeeType === 'flat' ? 'e.g. 50' : 'e.g. 1.5'}
+                  value={lateFeeValue}
+                  onChangeText={setLateFeeValue}
+                />
+                <Text style={styles.lateFeeSuffix}>
+                  {lateFeeType === 'flat' ? 'per day' : 'per day'}
+                </Text>
+              </View>
+            </>
+          )}
+        </View>
+
         <Text style={styles.label}>{t('loan_detail.notes')}</Text>
         <TextInput style={[styles.input, styles.textArea]} placeholderTextColor={COLORS.muted} multiline numberOfLines={3} value={notes} onChangeText={setNotes} />
 
@@ -295,4 +377,17 @@ const styles = StyleSheet.create({
   warnCancelText: { color: COLORS.white, fontWeight: '600' },
   warnConfirm: { flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: COLORS.gold, alignItems: 'center' },
   warnConfirmText: { color: '#000', fontWeight: '800' },
+  // Late fee
+  lateFeeCard: { backgroundColor: COLORS.card, borderWidth: 1, borderColor: COLORS.cardBorder, borderRadius: 14, overflow: 'hidden', marginBottom: 4 },
+  lateFeeToggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 14 },
+  lateFeeToggleLabel: { color: COLORS.white, fontSize: 14, fontWeight: '600', flex: 1, marginRight: 12 },
+  lateFeeToggle: { width: 44, height: 26, borderRadius: 13, backgroundColor: '#333', justifyContent: 'center', paddingHorizontal: 2 },
+  lateFeeToggleOn: { backgroundColor: COLORS.gold },
+  lateFeeThumb: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#666', alignSelf: 'flex-start' },
+  lateFeeThumbOn: { backgroundColor: '#000', alignSelf: 'flex-end' },
+  lateFeeDivider: { height: 1, backgroundColor: COLORS.cardBorder, marginHorizontal: 0 },
+  lateFeeAmountRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },
+  lateFeePrefix: { color: COLORS.gold, fontSize: 18, fontWeight: '700', width: 24 },
+  lateFeeSuffix: { color: COLORS.muted, fontSize: 13 },
+  lateFeeInput: { flex: 1 },
 });

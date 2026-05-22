@@ -64,6 +64,17 @@ export default function AddLoanScreen({ navigation }: any) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  // Late fee
+  const [lateFeeEnabled, setLateFeeEnabled] = useState(false);
+  const [lateFeeType, setLateFeeType] = useState<'flat' | 'percentage'>('flat');
+  const [lateFeeValue, setLateFeeValue] = useState('');
+
+  // Blacklist check
+  const [blacklistWarning, setBlacklistWarning] = useState(false);
+  const [blacklistReason, setBlacklistReason] = useState('');
+  const [blacklistedBorrowerName, setBlacklistedBorrowerName] = useState('');
+  const [proceedAnyway, setProceedAnyway] = useState(false);
+
   const [principal, setPrincipal] = useState('');
   const [interestRate, setInterestRate] = useState('');
   const [interestType, setInterestType] = useState('simple');
@@ -95,6 +106,25 @@ export default function AddLoanScreen({ navigation }: any) {
   const handleUpgrade = async () => { await upgradeToPro(); setShowUpgrade(false); };
   const handleUpgradeClose = () => { setShowUpgrade(false); if (!canAddLoan) navigation.goBack(); };
 
+  // Check if the entered phone belongs to a blacklisted borrower
+  const checkBlacklist = async () => {
+    if (!phone.trim() || proceedAnyway) return;
+    const fullPhone = `${selectedCountry.code}${phone.trim()}`;
+    try {
+      const { data } = await supabase
+        .from('borrowers')
+        .select('name, is_blacklisted, blacklist_reason')
+        .eq('phone', fullPhone)
+        .eq('is_blacklisted', true)
+        .maybeSingle();
+      if (data) {
+        setBlacklistedBorrowerName(data.name || 'This borrower');
+        setBlacklistReason(data.blacklist_reason || 'No reason provided');
+        setBlacklistWarning(true);
+      }
+    } catch { /* silent */ }
+  };
+
   const handleSave = async () => {
     if (!canAddLoan) { setShowUpgrade(true); return; }
     if (!borrowerName.trim()) { setError(loanType === 'rental' ? t('loan.err_tenant') : t('loan.err_borrower')); return; }
@@ -122,6 +152,8 @@ export default function AddLoanScreen({ navigation }: any) {
         user_id: user.id,
         loan_type: loanType,
         currency,
+        late_fee_type: lateFeeEnabled ? lateFeeType : 'none',
+        late_fee_value: lateFeeEnabled ? (parseFloat(lateFeeValue) || 0) : 0,
       };
 
       if (loanType === 'rental') {
@@ -168,6 +200,38 @@ export default function AddLoanScreen({ navigation }: any) {
       <GradientBackground intense />
 
       <UpgradeModal visible={showUpgrade} onClose={handleUpgradeClose} onUpgrade={handleUpgrade} reason="limit" />
+
+      {/* Blacklist Warning Modal */}
+      <Modal visible={blacklistWarning} transparent animationType="fade">
+        <View style={s.blacklistModalOverlay}>
+          <View style={s.blacklistModalBox}>
+            <Text style={s.blacklistModalIcon}>🚫</Text>
+            <Text style={s.blacklistModalTitle}>Blacklisted Borrower</Text>
+            <Text style={s.blacklistModalName}>{blacklistedBorrowerName}</Text>
+            <View style={s.blacklistReasonBox}>
+              <Text style={s.blacklistReasonLabel}>Reason</Text>
+              <Text style={s.blacklistReasonText}>{blacklistReason}</Text>
+            </View>
+            <Text style={s.blacklistModalWarning}>
+              This borrower has been blacklisted. Are you sure you want to add a loan for them?
+            </Text>
+            <View style={s.blacklistModalBtns}>
+              <TouchableOpacity
+                style={s.blacklistCancelBtn}
+                onPress={() => { setBlacklistWarning(false); setPhone(''); }}
+              >
+                <Text style={s.blacklistCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={s.blacklistProceedBtn}
+                onPress={() => { setProceedAnyway(true); setBlacklistWarning(false); }}
+              >
+                <Text style={s.blacklistProceedText}>Add Anyway</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Header */}
       <View style={[s.header, { borderBottomColor: T.cardBorder }]}>
@@ -255,7 +319,8 @@ export default function AddLoanScreen({ navigation }: any) {
                 placeholder={t('loan.phone')}
                 placeholderTextColor={T.textMuted}
                 value={phone}
-                onChangeText={setPhone}
+                onChangeText={v => { setPhone(v); setProceedAnyway(false); }}
+                onBlur={checkBlacklist}
                 keyboardType="phone-pad"
                 maxLength={selectedCountry.maxLen}
               />
@@ -402,6 +467,65 @@ export default function AddLoanScreen({ navigation }: any) {
             </View>
           </View>
 
+          {/* LATE FEE */}
+          {!isRental && (
+            <>
+              <Text style={[s.sectionLabel, { color: T.textMuted }]}>LATE FEE</Text>
+              <View style={[s.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
+                {/* Toggle row */}
+                <View style={s.lateFeeToggleRow}>
+                  <Text style={[s.lateFeeToggleLabel, { color: T.text }]}>Charge late fee on overdue payments</Text>
+                  <TouchableOpacity
+                    style={[s.lateFeeToggle, lateFeeEnabled && s.lateFeeToggleOn]}
+                    onPress={() => setLateFeeEnabled(v => !v)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={[s.lateFeeThumb, lateFeeEnabled && s.lateFeeThumbOn]} />
+                  </TouchableOpacity>
+                </View>
+
+                {lateFeeEnabled && (
+                  <>
+                    <View style={[s.inputDivider, { backgroundColor: T.divider }]} />
+                    {/* Type selector */}
+                    <Text style={[s.fieldLabel, { color: T.textMuted }]}>FEE TYPE</Text>
+                    <View style={[s.segmentRow, { paddingBottom: 0 }]}>
+                      {(['flat', 'percentage'] as const).map(opt => (
+                        <TouchableOpacity
+                          key={opt}
+                          style={[s.segmentBtn, { backgroundColor: T.inputBg, borderColor: T.cardBorder }, lateFeeType === opt && { backgroundColor: T.gold, borderColor: T.gold }]}
+                          onPress={() => setLateFeeType(opt)}
+                        >
+                          <Text style={[s.segmentBtnText, { color: T.textMuted }, lateFeeType === opt && s.segmentBtnTextActive]}>
+                            {opt === 'flat' ? 'Flat per day' : '% per day'}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <View style={[s.inputDivider, { backgroundColor: T.divider, marginTop: 12 }]} />
+                    {/* Amount input */}
+                    <View style={s.inputRow}>
+                      <Text style={[s.inputPrefix, { color: T.textMuted }]}>
+                        {lateFeeType === 'flat' ? getCurrencySymbol(currency) : '%'}
+                      </Text>
+                      <TextInput
+                        style={[s.inputInner, { color: T.text }]}
+                        placeholder={lateFeeType === 'flat' ? 'e.g. 50' : 'e.g. 1.5'}
+                        placeholderTextColor={T.textMuted}
+                        value={lateFeeValue}
+                        onChangeText={setLateFeeValue}
+                        keyboardType="numeric"
+                      />
+                      <Text style={[s.inputSuffix, { color: T.textMuted }]}>
+                        {lateFeeType === 'flat' ? '/ day' : '% / day'}
+                      </Text>
+                    </View>
+                  </>
+                )}
+              </View>
+            </>
+          )}
+
           <Text style={[s.sectionLabel, { color: T.textMuted }]}>{t('loan.notes_section')}</Text>
           <View style={[s.card, { backgroundColor: 'rgba(0,0,0,0.35)', borderColor: 'rgba(255,255,255,0.09)' }]}>
             <TextInput
@@ -500,6 +624,13 @@ export default function AddLoanScreen({ navigation }: any) {
 const s = StyleSheet.create({
   root: { flex: 1 },
   scrollView: { flex: 1, backgroundColor: 'transparent' },
+  // Late fee toggle
+  lateFeeToggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 14 },
+  lateFeeToggleLabel: { fontSize: 14, fontWeight: '600', flex: 1, marginRight: 12 },
+  lateFeeToggle: { width: 44, height: 26, borderRadius: 13, backgroundColor: '#333', justifyContent: 'center', paddingHorizontal: 2 },
+  lateFeeToggleOn: { backgroundColor: '#D4A843' },
+  lateFeeThumb: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#888', alignSelf: 'flex-start' },
+  lateFeeThumbOn: { backgroundColor: '#000', alignSelf: 'flex-end' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1 },
   backBtn: { width: 36, height: 36, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   backArrow: { fontSize: 18 },
@@ -563,4 +694,20 @@ const s = StyleSheet.create({
   currencyCode: { fontSize: 14, fontWeight: '700', width: 40 },
   currencyName: { flex: 1, fontSize: 14 },
   currencyCheck: { fontSize: 16, fontWeight: '800' },
+
+  // Blacklist warning modal
+  blacklistModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  blacklistModalBox: { backgroundColor: '#0D0D0D', borderRadius: 24, padding: 28, width: '100%', borderWidth: 1, borderColor: '#2A2A2A', alignItems: 'center' },
+  blacklistModalIcon: { fontSize: 40, marginBottom: 10 },
+  blacklistModalTitle: { fontSize: 20, fontWeight: '800', color: COLORS.red, marginBottom: 4, textAlign: 'center' },
+  blacklistModalName: { fontSize: 16, fontWeight: '700', color: COLORS.white, marginBottom: 16 },
+  blacklistReasonBox: { width: '100%', backgroundColor: '#1A1A1A', borderRadius: 12, padding: 14, marginBottom: 14, borderWidth: 1, borderColor: '#2A2A2A' },
+  blacklistReasonLabel: { fontSize: 10, fontWeight: '600', color: COLORS.muted, letterSpacing: 0.5, marginBottom: 4 },
+  blacklistReasonText: { fontSize: 14, color: COLORS.red, lineHeight: 20 },
+  blacklistModalWarning: { fontSize: 13, color: COLORS.muted, textAlign: 'center', lineHeight: 20, marginBottom: 24 },
+  blacklistModalBtns: { flexDirection: 'row', gap: 12, width: '100%' },
+  blacklistCancelBtn: { flex: 1, borderWidth: 1, borderColor: '#333', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
+  blacklistCancelText: { color: COLORS.muted, fontSize: 15, fontWeight: '600' },
+  blacklistProceedBtn: { flex: 1, backgroundColor: COLORS.red + 'CC', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
+  blacklistProceedText: { color: '#fff', fontSize: 15, fontWeight: '800' },
 });
